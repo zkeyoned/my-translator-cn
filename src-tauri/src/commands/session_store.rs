@@ -30,6 +30,14 @@ pub struct Chunk {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ClassroomQa {
+    pub ts: String,
+    pub question: String,
+    pub answer: String,
+    pub provider: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct SessionData {
     pub id: String,
     pub created_at: String,
@@ -40,6 +48,10 @@ pub struct SessionData {
     pub target_lang: String,
     pub duration_sec: u64,
     pub chunks: Vec<Chunk>,
+    #[serde(default)]
+    pub qa: Vec<ClassroomQa>,
+    #[serde(default)]
+    pub summary: String,
 }
 
 #[derive(Serialize, Debug)]

@@ -81,6 +81,8 @@ class App {
         // Bind event listeners
         this._bindEvents();
 
+        document.addEventListener('classroom-finish-request', () => this._finishClassroomAndSync());
+
         // Flush the session on every close route (window ✕, Cmd+Q, Dock quit).
         await this._bindCloseHooks();
 
@@ -2874,6 +2876,47 @@ class App {
             sourceLang: settings.source_language || 'auto',
             targetLang: settings.target_language || 'vi',
         });
+    }
+
+    async _finishClassroomAndSync() {
+        const emit = detail => document.dispatchEvent(new CustomEvent('classroom-sync-status', { detail }));
+        if (sessionStore.isEmpty()) {
+            emit({ status: 'empty' });
+            return;
+        }
+        try {
+            emit({ status: 'working', message: '正在停止录音并生成课后总结…' });
+            if (this.isRunning) await this.pause();
+            const summaryReply = await invoke('ask_classroom_assistant', {
+                context: sessionStore.markdown(),
+                question: '请把本节课整理为中文课后笔记：主题、五个核心知识点、重要英文术语及中文解释、老师的论证或步骤、我课后要复习和追问的事项。不要虚构没出现的内容。',
+            });
+            sessionStore.setSummary(summaryReply.answer);
+            const saveResult = await sessionStore.endSession();
+            if (saveResult === 'failed') throw new Error('本地课堂文档保存失败');
+
+            const started = new Date(sessionStore.createdAt || Date.now());
+            const p = n => String(n).padStart(2, '0');
+            const title = `${started.getFullYear()}-${p(started.getMonth() + 1)}-${p(started.getDate())} ${sessionStore.title || '牛津课堂记录'}`;
+            try {
+                const synced = await invoke('sync_classroom_to_feishu', {
+                    title,
+                    markdown: sessionStore.markdown(),
+                });
+                emit({ status: 'done', url: synced.url, verified: synced.verified });
+                const settings = settingsManager.get();
+                sessionStore.init({
+                    engine: settings.translation_mode || 'soniox',
+                    sourceLang: settings.source_language || 'auto',
+                    targetLang: settings.target_language || 'zh',
+                });
+                this.sessionStartTime = null;
+            } catch (error) {
+                emit({ status: 'local-only', error: String(error) });
+            }
+        } catch (error) {
+            emit({ status: 'local-only', error: String(error) });
+        }
     }
 
     _sleep(ms) {

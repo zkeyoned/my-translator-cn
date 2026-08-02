@@ -137,6 +137,8 @@ pub fn run() {
             commands::qwen_realtime::qwen_realtime_start,
             commands::qwen_realtime::qwen_realtime_send_audio,
             commands::qwen_realtime::qwen_realtime_stop,
+            commands::classroom::ask_classroom_assistant,
+            commands::classroom::sync_classroom_to_feishu,
             get_platform_info,
             exit_app,
         ])

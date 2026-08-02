@@ -11,3 +11,4 @@ pub mod qwen_realtime;
 pub mod session_store;
 pub mod settings;
 pub mod transcript;
+pub mod classroom;

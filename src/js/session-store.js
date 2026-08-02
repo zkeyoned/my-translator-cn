@@ -22,6 +22,8 @@ export class SessionStore {
         this.targetLang = '';
         this.chunks = [];
         this.currentChunk = null;
+        this.qa = [];
+        this.summary = '';
         // Dirty tracking via a monotonic mutation counter: the store is "dirty"
         // whenever _mutations !== _persistedMutations. A segment arriving while a
         // persist is in flight bumps _mutations past the captured generation, so
@@ -46,6 +48,8 @@ export class SessionStore {
         this.targetLang = targetLang || '';
         this.chunks = [];
         this.currentChunk = null;
+        this.qa = [];
+        this.summary = '';
         this._mutations = 0;
         this._persistedMutations = 0;
         this._persistChain = Promise.resolve();
@@ -65,6 +69,8 @@ export class SessionStore {
         s.targetLang = j.target_lang || '';
         s.chunks = j.chunks || [];
         s.currentChunk = null;
+        s.qa = j.qa || [];
+        s.summary = j.summary || '';
         return s;
     }
 
@@ -165,6 +171,31 @@ export class SessionStore {
         return finished + live;
     }
 
+    addQa(question, answer, provider = '') {
+        this.qa.push({
+            ts: this._timeStr(new Date()),
+            question: (question || '').trim(),
+            answer: (answer || '').trim(),
+            provider,
+        });
+        this._mutations++;
+        this.persist();
+    }
+
+    setSummary(summary) {
+        this.summary = (summary || '').trim();
+        this._mutations++;
+    }
+
+    recentContext(limit = 80) {
+        const segments = this._allChunks().flatMap(c => c.segments).slice(-limit);
+        const transcript = segments.map(s => `[${s.ts}] EN: ${s.src || ''}\nZH: ${s.tgt || ''}`).join('\n');
+        const qa = this.qa.slice(-8).map(x => `[${x.ts}] 问：${x.question}\n答：${x.answer}`).join('\n');
+        return `${transcript}${qa ? `\n\n已有问答：\n${qa}` : ''}`;
+    }
+
+    markdown() { return this._toMarkdown(); }
+
     // ─── Internals ─────────────────────────────────────────────────
 
     // All chunks that should be serialized, including the still-open live chunk
@@ -261,6 +292,8 @@ export class SessionStore {
             target_lang: this.targetLang || '',
             duration_sec: this._totalDurationSec(),
             chunks: this._allChunks(),
+            qa: this.qa,
+            summary: this.summary,
         };
     }
 
@@ -317,6 +350,14 @@ export class SessionStore {
                 lines.push('');
             }
         }
+        if (this.qa.length) {
+            lines.push('', '## 课堂问答', '');
+            for (const item of this.qa) {
+                lines.push(`### [${item.ts}] ${item.question}`, '', item.answer, '', `> ${item.provider || '课堂助教'}`, '');
+            }
+        }
+        if (this.summary) lines.push('', '## 课后总结', '', this.summary, '');
+        lines.push('', '（Kieran 课堂副驾驶自动整理）');
         return lines.join('\n');
     }
 }

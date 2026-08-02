@@ -105,6 +105,30 @@
         </div>
       </div>
 
+      <aside id="classroom-assistant" class="classroom-assistant" aria-label="课堂助教">
+        <div class="classroom-assistant-head">
+          <div>
+            <strong>课堂助教</strong>
+            <span id="classroom-provider">Ollama 本地优先 · gpt-5.4-mini 兜底</span>
+          </div>
+          <span id="classroom-state" class="classroom-state">随时可问</span>
+        </div>
+        <div class="classroom-quick-questions">
+          <button type="button" data-classroom-question="用大白话解释老师刚才讲的内容">大白话解释</button>
+          <button type="button" data-classroom-question="提炼老师刚才这段的三个重点">提炼重点</button>
+          <button type="button" data-classroom-question="列出这段内容里我课后应该查的术语">生词与术语</button>
+        </div>
+        <div id="classroom-messages" class="classroom-messages">
+          <div class="classroom-welcome">听不懂就直接问。我会结合左边刚听到的英文和中文翻译回答。</div>
+        </div>
+        <div class="classroom-compose">
+          <textarea id="classroom-question" rows="2" placeholder="例如：老师刚才这段到底在讲什么？"></textarea>
+          <button id="btn-classroom-ask" type="button">问一下</button>
+        </div>
+        <button id="btn-classroom-finish" class="classroom-finish" type="button">结束课程并整理到本地 + 飞书</button>
+        <div id="classroom-sync-result" class="classroom-sync-result"></div>
+      </aside>
+
       <!-- Live action row: primary start/stop + pause + TTS + overflow menu -->
       <div class="live-action-row">
         <button id="btn-start" class="primary-action-btn" title="Start/Stop (⌘↩)">
@@ -1055,6 +1079,7 @@
   <script type="module" src="/js/updater.js"></script>
   <script type="module" src="/js/audio-player.js"></script>
   <script type="module" src="/js/app.js"></script>
+  <script type="module" src="/js/classroom-assistant.js"></script>
   <script type="module" src="/js/zh-cn.js"></script>
 </body>
 
