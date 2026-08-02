@@ -67,10 +67,14 @@ class App {
         // Init session store — one session file lives across many Start/Pause
         // cycles; it autosaves while recording and finalizes on Stop or app close.
         const initSettings = settingsManager.get();
+        const initialSchool = localStorage.getItem('classroom_school') || '牛津大学';
+        const initialCourse = localStorage.getItem('classroom_course') || '未分类课程';
         sessionStore.init({
             engine: initSettings.translation_mode || 'soniox',
             sourceLang: initSettings.source_language || 'auto',
             targetLang: initSettings.target_language || 'vi',
+            school: initialSchool,
+            course: initialCourse,
         });
 
         // Check platform — hide Local MLX on non-Apple-Silicon
@@ -153,6 +157,8 @@ class App {
                 navigator.userAgent.includes('Mac OS X');
         }
 
+        document.body.classList.toggle('platform-macos', this._platformOs === 'macos');
+
         if (!this.isAppleSilicon) {
             // Keep Local MLX SELECTABLE — don't hard-block. We highlight a warning
             // when the user picks it (see _updateModeUI) and stop them at Start
@@ -182,6 +188,8 @@ class App {
     // ─── Event Binding ──────────────────────────────────────
 
     _bindEvents() {
+        this._bindClassroomContext();
+
         // Settings button
         document.getElementById('btn-settings').addEventListener('click', () => {
             this._showView('settings');
@@ -241,6 +249,8 @@ class App {
         // Export session
         document.getElementById('btn-session-export-srt')?.addEventListener('click', () => this._exportCurrentSession('srt'));
         document.getElementById('btn-session-export-txt')?.addEventListener('click', () => this._exportCurrentSession('txt'));
+
+        document.getElementById('btn-open-library')?.addEventListener('click', () => setActivity('library'));
 
         // Close button (overlay) — flows through the onCloseRequested hook,
         // which flushes the session before the app exits.
@@ -612,6 +622,38 @@ class App {
 
         sonioxClient.onConfidence = (avgConfidence) => {
             this.transcriptUI.setConfidence(avgConfidence);
+        };
+    }
+
+    _bindClassroomContext() {
+        const schoolInput = document.getElementById('classroom-school');
+        const courseInput = document.getElementById('classroom-course');
+        const label = document.getElementById('classroom-context-label');
+        if (!schoolInput || !courseInput) return;
+
+        schoolInput.value = localStorage.getItem('classroom_school') || '牛津大学';
+        courseInput.value = localStorage.getItem('classroom_course') || '未分类课程';
+        const apply = () => {
+            const school = schoolInput.value.trim() || '未分类学校';
+            const course = courseInput.value.trim() || '未分类课程';
+            localStorage.setItem('classroom_school', school);
+            localStorage.setItem('classroom_course', course);
+            if (label) label.textContent = `${school} · ${course}`;
+            sessionStore.setContext(school, course);
+        };
+        schoolInput.addEventListener('change', apply);
+        courseInput.addEventListener('change', apply);
+        schoolInput.addEventListener('blur', apply);
+        courseInput.addEventListener('blur', apply);
+        apply();
+    }
+
+    _currentClassroomContext() {
+        return {
+            school: document.getElementById('classroom-school')?.value.trim()
+                || localStorage.getItem('classroom_school') || '未分类学校',
+            course: document.getElementById('classroom-course')?.value.trim()
+                || localStorage.getItem('classroom_course') || '未分类课程',
         };
     }
 
@@ -2873,10 +2915,12 @@ class App {
         // re-stamp the metadata block with the current language pair.
         this.sessionStartTime = null;
         const settings = settingsManager.get();
+        const context = this._currentClassroomContext();
         sessionStore.init({
             engine: settings.translation_mode || 'soniox',
             sourceLang: settings.source_language || 'auto',
             targetLang: settings.target_language || 'vi',
+            ...context,
         });
     }
 
@@ -2896,10 +2940,11 @@ class App {
             sessionStore.setSummary(summaryReply.answer);
             const saveResult = await sessionStore.endSession();
             if (saveResult === 'failed') throw new Error('本地课堂文档保存失败');
+            const completedSessionId = sessionStore.id;
 
             const started = new Date(sessionStore.createdAt || Date.now());
             const p = n => String(n).padStart(2, '0');
-            const title = `${started.getFullYear()}-${p(started.getMonth() + 1)}-${p(started.getDate())} ${sessionStore.title || '牛津课堂记录'}`;
+            const title = `${started.getFullYear()}-${p(started.getMonth() + 1)}-${p(started.getDate())} ${sessionStore.course || '课堂记录'} · ${sessionStore.title || '课堂记录'}`;
             try {
                 const synced = await invoke('sync_classroom_to_feishu', {
                     title,
@@ -2907,14 +2952,21 @@ class App {
                 });
                 emit({ status: 'done', url: synced.url, verified: synced.verified });
                 const settings = settingsManager.get();
+                const context = this._currentClassroomContext();
                 sessionStore.init({
                     engine: settings.translation_mode || 'soniox',
                     sourceLang: settings.source_language || 'auto',
                     targetLang: settings.target_language || 'zh',
+                    ...context,
                 });
+                this.transcriptUI?.clear();
+                this.transcriptUI?.showPlaceholder();
                 this.transcriptUI?.clearHighlights();
                 document.dispatchEvent(new CustomEvent('classroom-session-reset'));
                 this.sessionStartTime = null;
+                setActivity('library');
+                await this._showSessions();
+                await this._openSession(completedSessionId, false);
             } catch (error) {
                 emit({ status: 'local-only', error: String(error) });
             }
@@ -3164,7 +3216,7 @@ class App {
                 return;
             }
 
-            listEl.innerHTML = sessions.map(s => this._renderSessionItem(s)).join('');
+            listEl.innerHTML = this._renderGroupedSessions(sessions);
 
             listEl.querySelectorAll('.session-item').forEach(item => {
                 item.addEventListener('click', (e) => {
@@ -3198,6 +3250,29 @@ class App {
         }
     }
 
+    _renderGroupedSessions(sessions) {
+        const schools = new Map();
+        for (const session of sessions) {
+            const school = session.school || '未分类学校';
+            const course = session.course || '未分类课程';
+            if (!schools.has(school)) schools.set(school, new Map());
+            const courses = schools.get(school);
+            if (!courses.has(course)) courses.set(course, []);
+            courses.get(course).push(session);
+        }
+        return [...schools.entries()].map(([school, courses]) => `
+            <section class="session-school-group">
+                <div class="session-school-title"><span>⌂</span>${this._esc(school)}<b>${[...courses.values()].reduce((n, rows) => n + rows.length, 0)}</b></div>
+                ${[...courses.entries()].map(([course, rows]) => `
+                    <details class="session-course-group" open>
+                        <summary><span>${this._esc(course)}</span><b>${rows.length} 节</b></summary>
+                        <div class="session-course-items">${rows.map(s => this._renderSessionItem(s)).join('')}</div>
+                    </details>
+                `).join('')}
+            </section>
+        `).join('');
+    }
+
     _renderSessionItem(s) {
         const title = this._esc(s.title || 'Untitled session');
         const created = this._esc(s.created_at || '').slice(0, 16);
@@ -3209,8 +3284,8 @@ class App {
         const langPair = s.source_lang && s.target_lang
             ? `<span class="session-badge">${this._esc(s.source_lang)} → ${this._esc(s.target_lang)}</span>`
             : '';
-        const segCount = s.segment_count > 0 ? `<span class="session-meta-dim">${s.segment_count} segments</span>` : '';
-        const chunks = s.chunk_count > 1 ? `<span class="session-meta-dim">${s.chunk_count} chunks</span>` : '';
+        const segCount = s.segment_count > 0 ? `<span class="session-meta-dim">${s.segment_count} 段</span>` : '';
+        const chunks = s.chunk_count > 1 ? `<span class="session-meta-dim">${s.chunk_count} 次续听</span>` : '';
         const delBtn = `<button class="session-delete-btn" title="Delete" data-id="${this._escAttr(s.id)}">×</button>`;
         return `<div class="session-item" data-id="${this._escAttr(s.id)}" data-legacy="${s.has_legacy_only ? '1' : '0'}">
             <div class="session-item-row1">
@@ -3247,12 +3322,42 @@ class App {
                 if (title) title.textContent = id;
             } else {
                 const result = await invoke('read_session', { id });
-                if (content) content.textContent = result.md;
+                if (content) content.innerHTML = this._renderSessionConversation(result.json);
                 if (title) title.textContent = result.json.title || id;
             }
         } catch (err) {
             if (content) content.textContent = `Error loading session: ${err}`;
         }
+    }
+
+    _renderSessionConversation(data) {
+        const chunks = data.chunks || [];
+        const transcript = chunks.flatMap(chunk => chunk.segments || []).map(seg => `
+            <article class="archive-turn">
+                <time>${this._esc(seg.ts || '')}</time>
+                <div class="archive-bilingual">
+                    <p class="archive-zh">${this._esc(seg.tgt || '')}</p>
+                    ${seg.src ? `<p class="archive-en">${this._esc(seg.src)}</p>` : ''}
+                </div>
+            </article>`).join('');
+        const highlights = (data.highlights || []).map(item => `
+            <div class="archive-highlight"><span>重点</span><strong>${this._esc(item.text || '')}</strong>
+                ${item.original ? `<small>${this._esc(item.original)}</small>` : ''}
+            </div>`).join('');
+        const qa = (data.qa || []).map(item => `
+            <div class="archive-chat-row user"><div class="archive-bubble">${this._esc(item.question || '')}</div></div>
+            <div class="archive-chat-row assistant"><div class="archive-avatar">✦</div><div class="archive-bubble">${this._esc(item.answer || '')}<small>${this._esc(item.provider || '课堂助教')}</small></div></div>
+        `).join('');
+        return `
+            <header class="archive-meta">
+                <span>${this._esc(data.school || '未分类学校')}</span><i>›</i><span>${this._esc(data.course || '未分类课程')}</span>
+                <time>${this._esc((data.created_at || '').slice(0, 16).replace('T', ' '))}</time>
+            </header>
+            <section class="archive-transcript"><h3>双语课堂记录</h3>${transcript || '<p class="sessions-empty">本节没有字幕内容</p>'}</section>
+            ${highlights ? `<section class="archive-highlights"><h3>重点标记</h3>${highlights}</section>` : ''}
+            ${qa ? `<section class="archive-chat"><h3>课堂问答</h3>${qa}</section>` : ''}
+            ${data.summary ? `<section class="archive-summary"><h3>课后总结</h3><p>${this._esc(data.summary)}</p></section>` : ''}
+        `;
     }
 
     _formatSeconds(sec) {

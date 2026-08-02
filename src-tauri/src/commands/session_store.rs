@@ -56,6 +56,10 @@ pub struct SessionData {
     pub engine: String,
     pub source_lang: String,
     pub target_lang: String,
+    #[serde(default)]
+    pub school: String,
+    #[serde(default)]
+    pub course: String,
     pub duration_sec: u64,
     pub chunks: Vec<Chunk>,
     #[serde(default)]
@@ -73,6 +77,8 @@ pub struct SessionListItem {
     pub engine: String,
     pub source_lang: String,
     pub target_lang: String,
+    pub school: String,
+    pub course: String,
     pub created_at: String,
     pub ended_at: Option<String>,
     pub duration_sec: u64,
@@ -201,6 +207,8 @@ pub fn list_sessions(app: AppHandle) -> Result<Vec<SessionListItem>, String> {
             engine: data.engine,
             source_lang: data.source_lang,
             target_lang: data.target_lang,
+            school: data.school,
+            course: data.course,
             created_at: data.created_at,
             ended_at: data.ended_at,
             duration_sec: data.duration_sec,
@@ -230,6 +238,8 @@ pub fn list_sessions(app: AppHandle) -> Result<Vec<SessionListItem>, String> {
             engine: "legacy".into(),
             source_lang: String::new(),
             target_lang: String::new(),
+            school: "旧记录".into(),
+            course: "未分类".into(),
             created_at,
             ended_at: None,
             duration_sec: 0,

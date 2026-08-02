@@ -20,6 +20,8 @@ export class SessionStore {
         this.engine = null;            // 'openai' | 'soniox' | 'local'
         this.sourceLang = '';
         this.targetLang = '';
+        this.school = '';
+        this.course = '';
         this.chunks = [];
         this.currentChunk = null;
         this.qa = [];
@@ -38,7 +40,7 @@ export class SessionStore {
         this._autosaveTimer = null;
     }
 
-    init({ engine, sourceLang, targetLang } = {}) {
+    init({ engine, sourceLang, targetLang, school, course } = {}) {
         this._cancelAutosave();
         this.id = this._generateId();
         this.createdAt = new Date().toISOString();
@@ -47,6 +49,8 @@ export class SessionStore {
         this.engine = engine || null;
         this.sourceLang = sourceLang || '';
         this.targetLang = targetLang || '';
+        this.school = school || '未分类学校';
+        this.course = course || '未分类课程';
         this.chunks = [];
         this.currentChunk = null;
         this.qa = [];
@@ -69,6 +73,8 @@ export class SessionStore {
         s.engine = j.engine || null;
         s.sourceLang = j.source_lang || '';
         s.targetLang = j.target_lang || '';
+        s.school = j.school || '未分类学校';
+        s.course = j.course || '未分类课程';
         s.chunks = j.chunks || [];
         s.currentChunk = null;
         s.qa = j.qa || [];
@@ -209,6 +215,16 @@ export class SessionStore {
         return item;
     }
 
+    setContext(school, course) {
+        const nextSchool = (school || '').trim() || '未分类学校';
+        const nextCourse = (course || '').trim() || '未分类课程';
+        if (this.school === nextSchool && this.course === nextCourse) return;
+        this.school = nextSchool;
+        this.course = nextCourse;
+        this._mutations++;
+        if (!this.isEmpty()) this.persist();
+    }
+
     recentContext(limit = 80) {
         const segments = this._allChunks().flatMap(c => c.segments).slice(-limit);
         const transcript = segments.map(s => `[${s.ts}] EN: ${s.src || ''}\nZH: ${s.tgt || ''}`).join('\n');
@@ -313,6 +329,8 @@ export class SessionStore {
             engine: this.engine || 'unknown',
             source_lang: this.sourceLang || '',
             target_lang: this.targetLang || '',
+            school: this.school || '未分类学校',
+            course: this.course || '未分类课程',
             duration_sec: this._totalDurationSec(),
             chunks: this._allChunks(),
             qa: this.qa,
@@ -346,6 +364,7 @@ export class SessionStore {
         lines.push(`# ${title}`);
         lines.push('');
         lines.push(`**Engine**: ${this.engine || 'unknown'} · ${langPair} · ${this._formatDateTime(this.createdAt)} · ${dur}`);
+        lines.push(`**归类**：${this.school || '未分类学校'} / ${this.course || '未分类课程'}`);
         lines.push('');
 
         const all = this._allChunks();

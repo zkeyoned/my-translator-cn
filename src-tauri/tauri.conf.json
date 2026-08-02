@@ -19,7 +19,13 @@
         "minHeight": 240,
         "center": true,
         "transparent": false,
-        "decorations": false,
+        "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 14,
+          "y": 14
+        },
         "alwaysOnTop": true,
         "resizable": true,
         "skipTaskbar": false

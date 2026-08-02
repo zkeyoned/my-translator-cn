@@ -28,11 +28,11 @@
 
         <!-- Activity switcher — the 3 first-class spaces of the app -->
         <div class="activity-switcher">
-          <button class="activity-tab active" data-activity="live" title="Dịch trực tiếp" type="button">
-            🎙 Live<span id="live-tab-badge" class="live-tab-badge"></span>
+          <button class="activity-tab active" data-activity="live" title="实时翻译" type="button">
+            🎙 实时翻译<span id="live-tab-badge" class="live-tab-badge"></span>
           </button>
-          <button class="activity-tab" data-activity="read" title="Đọc văn bản (TTS)" type="button">📖 Đọc</button>
-          <button class="activity-tab" data-activity="library" title="Sessions đã lưu" type="button">📚 Thư viện</button>
+          <button class="activity-tab" data-activity="read" title="朗读文字" type="button">📖 朗读</button>
+          <button class="activity-tab" data-activity="library" title="永久保存的课堂会话" type="button">📚 课程库</button>
         </div>
 
         <div class="toolbar-spacer" data-tauri-drag-region></div>
@@ -96,12 +96,17 @@
       <aside id="classroom-sidebar" class="classroom-sidebar" aria-label="课堂导航">
         <div class="classroom-brand">
           <div class="classroom-brand-icon">✦</div>
-          <div><strong>课堂工作台</strong><span>Oxford · Live</span></div>
+          <div><strong>课堂工作台</strong><span id="classroom-context-label">牛津大学 · 未分类课程</span></div>
+        </div>
+        <div class="classroom-context-editor">
+          <label>学校<input id="classroom-school" type="text" value="牛津大学" placeholder="例如：牛津大学"></label>
+          <label>课程<input id="classroom-course" type="text" value="未分类课程" placeholder="例如：金融分析"></label>
         </div>
         <nav class="classroom-nav">
           <button class="active" type="button"><span>◫</span>双语实时</button>
           <button id="btn-show-highlights" type="button"><span>⌁</span>重点标记 <b id="highlight-count">0</b></button>
           <button id="btn-open-assistant" type="button"><span>◌</span>课堂问答</button>
+          <button id="btn-open-library" type="button"><span>▤</span>课程会话</button>
         </nav>
         <div class="classroom-sidebar-section">
           <div class="classroom-sidebar-title">本节重点</div>
@@ -294,7 +299,7 @@
       <!-- Session list -->
       <div id="sessions-list-panel" class="sessions-body">
         <div class="sessions-search-row">
-          <input id="input-session-search" type="text" placeholder="Search sessions..." class="sessions-search-input" />
+          <input id="input-session-search" type="text" placeholder="搜索学校、课程、标题或内容…" class="sessions-search-input" />
           <button id="btn-open-transcripts" class="icon-btn small" title="Open saved transcripts folder in Finder">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
