@@ -1,0 +1,4 @@
+name = "MyTranslator 中文版"
+
+[actions]
+run = "./script/build_and_run.sh"

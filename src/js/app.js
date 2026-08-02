@@ -2923,7 +2923,7 @@ class App {
         iconPlay.style.display = this.isRunning ? 'none' : 'block';
         iconStop.style.display = this.isRunning ? 'block' : 'none';
         const label = document.getElementById('btn-start-label');
-        if (label) label.textContent = this.isRunning ? 'Dừng' : 'Bắt đầu';
+        if (label) label.textContent = this.isRunning ? '停止' : '开始翻译';
 
         // Pause is only actionable while running. (Don't also gate on isStarting:
         // start() calls this while isStarting is still true, and the click handler
