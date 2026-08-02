@@ -28,6 +28,7 @@ src-tauri/target/
 
 # DMG files
 *.dmg
+官方原版备份/
 
 # macOS
 .DS_Store
