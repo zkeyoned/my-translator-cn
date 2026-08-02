@@ -1,10 +1,13 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
-use std::process::Command;
+use std::io::Read;
+use std::process::{Command, Stdio};
 use std::time::Duration;
+use wait_timeout::ChildExt;
 
 const CODEX: &str = "/Users/kongke/Desktop/ChatGPT.app/Contents/Resources/codex";
+const KIMI: &str = "/Users/kongke/.local/bin/kimi";
 const LARK: &str = "/opt/homebrew/bin/lark-cli";
 const CLASSROOM_PARENT: &str = "Z5c9waLPXiYnMnkXo24cOR0Inwc";
 const PERSONAL_SPACE: &str = "7666388492632476614";
@@ -39,6 +42,57 @@ async fn ollama(prompt: String) -> Result<AssistantReply, String> {
     Ok(AssistantReply { answer: response.response.trim().to_string(), provider: "Ollama · qwen2.5:7b".into() })
 }
 
+fn kimi(prompt: &str) -> Result<AssistantReply, String> {
+    let mut child = Command::new(KIMI)
+        .args(["--print", "--quiet", "-p", prompt])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Kimi 启动失败: {e}"))?;
+    let status = child
+        .wait_timeout(Duration::from_secs(40))
+        .map_err(|e| format!("Kimi 等待失败: {e}"))?;
+    let Some(status) = status else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("Kimi 回答超时".into());
+    };
+    let mut answer = String::new();
+    if let Some(mut stdout) = child.stdout.take() {
+        stdout.read_to_string(&mut answer).map_err(|e| format!("Kimi 输出读取失败: {e}"))?;
+    }
+    if !status.success() || answer.trim().is_empty() {
+        return Err("Kimi 暂时不可用".into());
+    }
+    Ok(AssistantReply { answer: answer.trim().to_string(), provider: "Kimi Code".into() })
+}
+
+fn codex(prompt: String) -> Result<AssistantReply, String> {
+    let output_path = std::env::temp_dir().join(format!("mytranslator-answer-{}.txt", uuid::Uuid::new_v4()));
+    let mut child = Command::new(CODEX)
+        .args(["exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "-m", "gpt-5.4-mini", "-s", "read-only", "-o"])
+        .arg(&output_path)
+        .arg(prompt)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Codex 启动失败: {e}"))?;
+    let status = child
+        .wait_timeout(Duration::from_secs(55))
+        .map_err(|e| format!("Codex 等待失败: {e}"))?;
+    let Some(status) = status else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("Codex 回答超时".into());
+    };
+    let answer = fs::read_to_string(&output_path).unwrap_or_default();
+    let _ = fs::remove_file(&output_path);
+    if !status.success() || answer.trim().is_empty() {
+        return Err("Codex 暂时不可用".into());
+    }
+    Ok(AssistantReply { answer: answer.trim().to_string(), provider: "Codex · gpt-5.4-mini".into() })
+}
+
 #[tauri::command]
 pub async fn ask_classroom_assistant(context: String, question: String) -> Result<AssistantReply, String> {
     let prompt = format!(
@@ -46,34 +100,14 @@ pub async fn ask_classroom_assistant(context: String, question: String) -> Resul
         context.chars().rev().take(14000).collect::<String>().chars().rev().collect::<String>(),
         question
     );
-    // Keep ordinary classroom questions fast and free. Codex is the reliable
-    // fallback when the local Ollama daemon/model is unavailable.
-    if let Ok(reply) = ollama(prompt.clone()).await {
-        if !reply.answer.trim().is_empty() {
-            return Ok(reply);
-        }
+    let prompt_for_models = prompt.clone();
+    let primary = tokio::task::spawn_blocking(move || {
+        kimi(&prompt_for_models).or_else(|_| codex(prompt_for_models))
+    }).await.map_err(|e| format!("课堂助教任务失败: {e}"))?;
+    match primary {
+        Ok(reply) => Ok(reply),
+        Err(_) => ollama(prompt).await,
     }
-
-    let codex_prompt = prompt;
-    let codex_result = tokio::task::spawn_blocking(move || {
-        let output_path = std::env::temp_dir().join(format!("mytranslator-answer-{}.txt", uuid::Uuid::new_v4()));
-        let result = Command::new(CODEX)
-            .args(["exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "-m", "gpt-5.4-mini", "-s", "read-only", "-o"])
-            .arg(&output_path)
-            .arg(codex_prompt)
-            .output();
-        match result {
-            Ok(out) if out.status.success() => {
-                let answer = fs::read_to_string(&output_path).unwrap_or_default();
-                let _ = fs::remove_file(&output_path);
-                if answer.trim().is_empty() { Err("Codex 返回为空".to_string()) }
-                else { Ok(AssistantReply { answer: answer.trim().to_string(), provider: "Codex · gpt-5.4-mini".into() }) }
-            }
-            Ok(out) => Err(format!("Codex 退出码 {}: {}", out.status, String::from_utf8_lossy(&out.stderr).chars().take(300).collect::<String>())),
-            Err(e) => Err(format!("Codex 启动失败: {e}")),
-        }
-    }).await.map_err(|e| format!("Codex 任务失败: {e}"))?;
-    codex_result
 }
 
 #[derive(Serialize)]
@@ -116,7 +150,7 @@ pub async fn sync_classroom_to_feishu(title: String, markdown: String) -> Result
             json_from_output(if out.stdout.is_empty() { &out.stderr } else { &out.stdout }).ok()
         }).and_then(|json| {
             json.pointer("/data/document/content").and_then(Value::as_str).map(|content| {
-                content.contains("Kieran 课堂副驾驶自动整理") && content.contains("课堂问答") && content.contains("课后总结")
+                content.contains("Kieran 课堂副驾驶自动整理") && content.contains("课后总结")
             })
         }).unwrap_or(false);
         let _ = fs::remove_dir_all(&dir);

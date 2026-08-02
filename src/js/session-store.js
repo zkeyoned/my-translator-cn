@@ -24,6 +24,7 @@ export class SessionStore {
         this.currentChunk = null;
         this.qa = [];
         this.summary = '';
+        this.highlights = [];
         // Dirty tracking via a monotonic mutation counter: the store is "dirty"
         // whenever _mutations !== _persistedMutations. A segment arriving while a
         // persist is in flight bumps _mutations past the captured generation, so
@@ -50,6 +51,7 @@ export class SessionStore {
         this.currentChunk = null;
         this.qa = [];
         this.summary = '';
+        this.highlights = [];
         this._mutations = 0;
         this._persistedMutations = 0;
         this._persistChain = Promise.resolve();
@@ -71,6 +73,7 @@ export class SessionStore {
         s.currentChunk = null;
         s.qa = j.qa || [];
         s.summary = j.summary || '';
+        s.highlights = j.highlights || [];
         return s;
     }
 
@@ -187,11 +190,31 @@ export class SessionStore {
         this._mutations++;
     }
 
+    addHighlight({ text, side, original = '', translation = '' }) {
+        const clean = (text || '').trim();
+        if (!clean) return null;
+        const existing = this.highlights.find(item => item.text === clean && item.side === side);
+        if (existing) return existing;
+        const item = {
+            id: `mark-${Date.now()}-${this.highlights.length + 1}`,
+            ts: this._timeStr(new Date()),
+            text: clean,
+            side: side || 'chinese',
+            original: (original || '').trim(),
+            translation: (translation || '').trim(),
+        };
+        this.highlights.push(item);
+        this._mutations++;
+        this.persist();
+        return item;
+    }
+
     recentContext(limit = 80) {
         const segments = this._allChunks().flatMap(c => c.segments).slice(-limit);
         const transcript = segments.map(s => `[${s.ts}] EN: ${s.src || ''}\nZH: ${s.tgt || ''}`).join('\n');
         const qa = this.qa.slice(-8).map(x => `[${x.ts}] 问：${x.question}\n答：${x.answer}`).join('\n');
-        return `${transcript}${qa ? `\n\n已有问答：\n${qa}` : ''}`;
+        const marks = this.highlights.slice(-12).map(x => `[${x.ts}] 重点：${x.text}`).join('\n');
+        return `${transcript}${marks ? `\n\nKey 标记的重点：\n${marks}` : ''}${qa ? `\n\n已有问答：\n${qa}` : ''}`;
     }
 
     markdown() { return this._toMarkdown(); }
@@ -294,6 +317,7 @@ export class SessionStore {
             chunks: this._allChunks(),
             qa: this.qa,
             summary: this.summary,
+            highlights: this.highlights,
         };
     }
 
@@ -354,6 +378,16 @@ export class SessionStore {
             lines.push('', '## 课堂问答', '');
             for (const item of this.qa) {
                 lines.push(`### [${item.ts}] ${item.question}`, '', item.answer, '', `> ${item.provider || '课堂助教'}`, '');
+            }
+        }
+        if (this.highlights.length) {
+            lines.push('', '## 课堂重点标记', '');
+            for (const item of this.highlights) {
+                const label = item.side === 'english' ? '英文原文' : '中文翻译';
+                lines.push(`### [${item.ts}] ${label}`, '', `**${item.text}**`, '');
+                if (item.original) lines.push(`- English: ${item.original}`);
+                if (item.translation) lines.push(`- 中文：${item.translation}`);
+                lines.push('');
             }
         }
         if (this.summary) lines.push('', '## 课后总结', '', this.summary, '');

@@ -68,6 +68,7 @@ CLAUDE.local.md
 
 # Local test fixtures (large media)
 live-test/
+.playwright-cli/
 
 # Secrets (never commit)
 .env

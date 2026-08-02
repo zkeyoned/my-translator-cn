@@ -38,6 +38,16 @@ pub struct ClassroomQa {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ClassroomHighlight {
+    pub id: String,
+    pub ts: String,
+    pub text: String,
+    pub side: String,
+    pub original: String,
+    pub translation: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct SessionData {
     pub id: String,
     pub created_at: String,
@@ -52,6 +62,8 @@ pub struct SessionData {
     pub qa: Vec<ClassroomQa>,
     #[serde(default)]
     pub summary: String,
+    #[serde(default)]
+    pub highlights: Vec<ClassroomHighlight>,
 }
 
 #[derive(Serialize, Debug)]

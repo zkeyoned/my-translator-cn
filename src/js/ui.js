@@ -16,7 +16,8 @@ export class TranscriptUI {
         this.contentEl = null;
         this.maxChars = 1200;
         this.fontSize = 16;
-        this.viewMode = 'single'; // 'single' or 'dual'
+        this.viewMode = 'dual'; // classroom default: Chinese ↔ English comparison
+        this.highlights = [];
 
         // Segments: each has { original, translation, status, speaker, language, confidence }
         this.segments = [];
@@ -380,6 +381,17 @@ export class TranscriptUI {
         this.lastConfidence = confidence;
     }
 
+    addHighlight(highlight) {
+        if (!highlight?.text) return;
+        this.highlights.push(highlight);
+        this._render();
+    }
+
+    clearHighlights() {
+        this.highlights = [];
+        this._render();
+    }
+
     // ─── Internal ──────────────────────────────────────────
 
     _ensureContent() {
@@ -465,79 +477,82 @@ export class TranscriptUI {
     }
 
     _renderDual() {
-        // Save scroll state before re-render
-        const oldSrcPanel = this.contentEl.querySelector('.panel-source');
-        const oldTgtPanel = this.contentEl.querySelector('.panel-translation');
-        const srcScrollState = oldSrcPanel ? this._getScrollState(oldSrcPanel) : { nearBottom: true, scrollTop: 0 };
-        const tgtScrollState = oldTgtPanel ? this._getScrollState(oldTgtPanel) : { nearBottom: true, scrollTop: 0 };
-
-        let srcHtml = '';
-        let tgtHtml = '';
+        const scrollState = this._getScrollState(this.container);
+        let rows = '';
         let lastSpeaker = null;
-        let lastLang = null;
 
-        for (const seg of this.segments) {
-            let speakerHtml = '';
-            if (seg.speaker && seg.speaker !== lastSpeaker) {
-                speakerHtml = `<div class="speaker-label">Speaker ${seg.speaker}:</div>`;
-                lastSpeaker = seg.speaker;
-            }
+        this.segments.forEach((seg, index) => {
+            const speaker = seg.speaker && seg.speaker !== lastSpeaker
+                ? `<div class="speaker-label">Speaker ${this._esc(String(seg.speaker))}</div>` : '';
+            if (seg.speaker) lastSpeaker = seg.speaker;
+            const confidenceClass = (seg.confidence !== null && seg.confidence < 0.7) ? ' low-confidence' : '';
+            const chinese = seg.translation
+                ? this._decorate(seg.translation, 'chinese')
+                : '<span class="pending">等待翻译…</span>';
+            const english = seg.original
+                ? this._decorate(seg.original, 'english')
+                : '<span class="pending">原文暂缺</span>';
+            rows += `
+              <div class="transcript-row" data-segment-index="${index}">
+                <div class="transcript-cell cell-chinese" data-side="chinese">
+                  ${speaker}<div class="seg-text${confidenceClass}">${chinese}</div>
+                </div>
+                <div class="transcript-cell cell-english" data-side="english">
+                  ${speaker ? '<div class="speaker-label">&nbsp;</div>' : ''}<div class="seg-text">${english}</div>
+                </div>
+              </div>`;
+        });
 
-            let langHtml = '';
-            if (seg.language && seg.language !== lastLang) {
-                langHtml = `<span class="lang-badge">${this._langEmoji(seg.language)}</span> `;
-                lastLang = seg.language;
-            }
-
-            if (seg.status === 'translated' && seg.translation) {
-                const confidenceClass = (seg.confidence !== null && seg.confidence < 0.7) ? ' low-confidence' : '';
-                srcHtml += speakerHtml + langHtml;
-                srcHtml += `<div class="seg-text">${this._esc(seg.original || '')}</div>`;
-                tgtHtml += speakerHtml ? '<div class="speaker-label">&nbsp;</div>' : '';
-                tgtHtml += `<div class="seg-text${confidenceClass}">${this._esc(seg.translation)}</div>`;
-            } else if (seg.status === 'original' && seg.original) {
-                srcHtml += speakerHtml + langHtml;
-                srcHtml += `<div class="seg-text pending">${this._esc(seg.original)}</div>`;
-                tgtHtml += speakerHtml ? '<div class="speaker-label">&nbsp;</div>' : '';
-                tgtHtml += `<div class="seg-text pending">...</div>`;
-            }
-        }
-
-        // Two providers feed provisional text differently:
-        // - Soniox: provisionalText is the source-language ASR (no separate source channel).
-        // - OpenAI Realtime: sourceProvisionalText is source ASR; provisionalText is target.
-        // Use explicit provider flag — checking !!sourceProvisionalText fails when
-        // whisper lags behind translation, dumping target deltas into the source panel.
         if (this.sourceProvisionalText || this.provisionalText) {
             const usingOpenAi = this.provider === 'openai';
-            const srcText = usingOpenAi ? this.sourceProvisionalText : this.provisionalText;
-            const tgtText = usingOpenAi ? this.provisionalText : '';
-            if (srcText) srcHtml += `<div class="seg-text pending">${this._esc(srcText)}</div>`;
-            tgtHtml += `<div class="seg-text pending">${tgtText ? this._esc(tgtText) : '...'}</div>`;
+            const english = usingOpenAi ? this.sourceProvisionalText : this.provisionalText;
+            const chinese = usingOpenAi ? this.provisionalText : '';
+            rows += `
+              <div class="transcript-row provisional-row">
+                <div class="transcript-cell cell-chinese" data-side="chinese"><div class="seg-text pending">${chinese ? this._esc(chinese) : '正在翻译…'}</div></div>
+                <div class="transcript-cell cell-english" data-side="english"><div class="seg-text pending">${english ? this._esc(english) : '正在听…'}</div></div>
+              </div>`;
         }
 
         this.contentEl.innerHTML = `
-            <div class="panel-source">${srcHtml}</div>
-            <div class="panel-translation">${tgtHtml}</div>
-        `;
+          <div class="transcript-columns-header">
+            <div class="transcript-column-title">中文翻译</div>
+            <div class="transcript-column-title">ENGLISH ORIGINAL</div>
+          </div>
+          <div class="transcript-rows">${rows}</div>`;
+        if (scrollState.nearBottom) this.container.scrollTop = this.container.scrollHeight;
+        else this.container.scrollTop = scrollState.scrollTop;
+    }
 
-        // Restore scroll: auto-scroll if was near bottom, otherwise keep position
-        const srcPanel = this.contentEl.querySelector('.panel-source');
-        const tgtPanel = this.contentEl.querySelector('.panel-translation');
-        if (srcPanel) {
-            if (srcScrollState.nearBottom) {
-                srcPanel.scrollTop = srcPanel.scrollHeight;
-            } else {
-                srcPanel.scrollTop = srcScrollState.scrollTop;
+    _decorate(text, side) {
+        const raw = String(text || '');
+        const marks = this.highlights
+            .filter(item => item.side === side && item.text && raw.includes(item.text))
+            .map(item => item.text)
+            .sort((a, b) => b.length - a.length);
+        if (!marks.length) return this._esc(raw);
+        const ranges = [];
+        for (const mark of marks) {
+            let start = 0;
+            while ((start = raw.indexOf(mark, start)) !== -1) {
+                ranges.push([start, start + mark.length]);
+                start += mark.length;
             }
         }
-        if (tgtPanel) {
-            if (tgtScrollState.nearBottom) {
-                tgtPanel.scrollTop = tgtPanel.scrollHeight;
-            } else {
-                tgtPanel.scrollTop = tgtScrollState.scrollTop;
-            }
+        ranges.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+        const merged = [];
+        for (const range of ranges) {
+            const last = merged[merged.length - 1];
+            if (!last || range[0] > last[1]) merged.push([...range]);
+            else last[1] = Math.max(last[1], range[1]);
         }
+        let html = '', cursor = 0;
+        for (const [start, end] of merged) {
+            html += this._esc(raw.slice(cursor, start));
+            html += `<mark>${this._esc(raw.slice(start, end))}</mark>`;
+            cursor = end;
+        }
+        return html + this._esc(raw.slice(cursor));
     }
 
     _getScrollState(el) {

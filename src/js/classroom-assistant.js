@@ -8,6 +8,21 @@ const finishButton = document.getElementById('btn-classroom-finish');
 const state = document.getElementById('classroom-state');
 const provider = document.getElementById('classroom-provider');
 const syncResult = document.getElementById('classroom-sync-result');
+const toolbar = document.getElementById('selection-toolbar');
+const bookmarks = document.getElementById('classroom-bookmarks');
+const highlightCount = document.getElementById('highlight-count');
+let pendingSelection = null;
+
+function setAssistantOpen(open) {
+  document.body.classList.toggle('assistant-open', open);
+  if (open) setTimeout(() => input?.focus(), 180);
+}
+
+document.getElementById('btn-classroom-toggle')?.addEventListener('click', () => {
+  setAssistantOpen(!document.body.classList.contains('assistant-open'));
+});
+document.getElementById('btn-open-assistant')?.addEventListener('click', () => setAssistantOpen(true));
+document.getElementById('btn-classroom-close')?.addEventListener('click', () => setAssistantOpen(false));
 
 function addMessage(role, text) {
   const el = document.createElement('div');
@@ -41,6 +56,94 @@ async function ask(question) {
     input.focus();
   }
 }
+
+function renderBookmarks() {
+  const items = sessionStore.highlights || [];
+  highlightCount.textContent = String(items.length);
+  if (!items.length) {
+    bookmarks.innerHTML = '<div class="classroom-bookmarks-empty">选中文字后用荧光笔标记</div>';
+    return;
+  }
+  bookmarks.innerHTML = '';
+  items.slice().reverse().forEach(item => {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'classroom-bookmark';
+    el.innerHTML = `<em>${item.ts} · ${item.side === 'english' ? '英文' : '中文'}</em>${escapeHtml(item.text)}<span class="bookmark-ask">✦ 问</span>`;
+    el.addEventListener('click', event => {
+      if (event.target.closest('.bookmark-ask')) {
+        setAssistantOpen(true);
+        ask(`请结合课堂上下文继续解释我标记的重点：\n“${item.text}”`);
+        return;
+      }
+      const rows = [...document.querySelectorAll('.transcript-row')];
+      const row = rows.find(node => node.textContent.includes(item.text));
+      if (row) {
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        row.classList.remove('flash');
+        requestAnimationFrame(() => row.classList.add('flash'));
+      }
+    });
+    bookmarks.appendChild(el);
+  });
+}
+
+function escapeHtml(value) {
+  const node = document.createElement('div');
+  node.textContent = value || '';
+  return node.innerHTML;
+}
+
+function savePendingHighlight() {
+  if (!pendingSelection) return null;
+  const item = sessionStore.addHighlight(pendingSelection);
+  if (item) {
+    document.dispatchEvent(new CustomEvent('classroom-highlight-added', { detail: item }));
+    renderBookmarks();
+  }
+  toolbar.classList.remove('visible');
+  window.getSelection()?.removeAllRanges();
+  return item;
+}
+
+document.getElementById('transcript-content')?.addEventListener('mouseup', () => {
+  setTimeout(() => {
+    const selection = window.getSelection();
+    const text = selection?.toString().trim();
+    if (!selection || !text || selection.rangeCount === 0 || text.length > 500) {
+      toolbar.classList.remove('visible');
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    const origin = range.commonAncestorContainer.nodeType === Node.TEXT_NODE
+      ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer;
+    const cell = origin?.closest?.('.transcript-cell');
+    const row = cell?.closest('.transcript-row');
+    if (!cell || !row) return;
+    pendingSelection = {
+      text,
+      side: cell.dataset.side || 'chinese',
+      original: row.querySelector('.cell-english .seg-text')?.textContent || '',
+      translation: row.querySelector('.cell-chinese .seg-text')?.textContent || '',
+    };
+    const rect = range.getBoundingClientRect();
+    toolbar.style.left = `${Math.max(10, Math.min(window.innerWidth - 190, rect.left + rect.width / 2 - 80))}px`;
+    toolbar.style.top = `${Math.max(48, rect.top - 44)}px`;
+    toolbar.classList.add('visible');
+  }, 0);
+});
+
+document.getElementById('btn-highlight-selection')?.addEventListener('click', () => savePendingHighlight());
+document.getElementById('btn-ask-selection')?.addEventListener('click', () => {
+  const selected = pendingSelection?.text;
+  savePendingHighlight();
+  if (!selected) return;
+  setAssistantOpen(true);
+  ask(`请结合老师刚才的上下文解释这段内容，并告诉我为什么值得注意：\n“${selected}”`);
+});
+document.addEventListener('mousedown', event => {
+  if (!toolbar.contains(event.target) && !event.target.closest?.('.transcript-cell')) toolbar.classList.remove('visible');
+});
 
 askButton?.addEventListener('click', () => ask());
 input?.addEventListener('keydown', (event) => {
@@ -76,3 +179,6 @@ document.addEventListener('classroom-sync-status', event => {
   }
   if (detail.status !== 'working') finishButton.disabled = false;
 });
+document.addEventListener('classroom-session-reset', () => renderBookmarks());
+
+renderBookmarks();

@@ -62,6 +62,7 @@ class App {
         // Init transcript UI
         const transcriptContainer = document.getElementById('transcript-content');
         this.transcriptUI = new TranscriptUI(transcriptContainer);
+        this.transcriptUI.configure({ viewMode: 'dual' });
 
         // Init session store — one session file lives across many Start/Pause
         // cycles; it autosaves while recording and finalizes on Stop or app close.
@@ -82,6 +83,9 @@ class App {
         this._bindEvents();
 
         document.addEventListener('classroom-finish-request', () => this._finishClassroomAndSync());
+        document.addEventListener('classroom-highlight-added', event => {
+            this.transcriptUI?.addHighlight(event.detail);
+        });
 
         // Flush the session on every close route (window ✕, Cmd+Q, Dock quit).
         await this._bindCloseHooks();
@@ -1917,12 +1921,10 @@ class App {
     }
 
     _maybeShowEnginePicker() {
-        // Show on each fresh launch until first dismissal (click on a card or
-        // first Start). Once dismissed, the toolbar pill is the only switcher.
-        if (this._enginePickerDismissed) return;
-        if (this.isRunning || this.isStarting) return;
-        if (this.transcriptUI && this.transcriptUI.hasContent()) return;
-        this._showEnginePicker();
+        // Key already uses Soniox for class. Reopening the app should land on
+        // the classroom workspace, not block the entire window with a chooser.
+        // Engine switching remains available in the top pill and Settings.
+        this._hideEnginePicker();
     }
 
     _updateModeUI(mode) {
@@ -2910,6 +2912,8 @@ class App {
                     sourceLang: settings.source_language || 'auto',
                     targetLang: settings.target_language || 'zh',
                 });
+                this.transcriptUI?.clearHighlights();
+                document.dispatchEvent(new CustomEvent('classroom-session-reset'));
                 this.sessionStartTime = null;
             } catch (error) {
                 emit({ status: 'local-only', error: String(error) });

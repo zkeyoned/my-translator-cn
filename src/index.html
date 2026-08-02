@@ -63,7 +63,7 @@
     </div>
 
     <!-- Transcript Area (Live activity panel) -->
-    <div id="transcript-container" class="activity-panel active" data-activity="live" data-tauri-drag-region>
+    <div id="transcript-container" class="activity-panel active" data-activity="live">
       <!-- Live status row: engine · state · languages · audio source -->
       <div class="live-status-row">
         <div class="engine-pill" id="engine-pill" title="Click to switch engine">
@@ -84,6 +84,7 @@
           <span id="status-indicator" class="status-dot disconnected"></span>
           <span id="status-text" class="status-text">Ready</span>
         </div>
+        <button id="btn-classroom-toggle" class="classroom-toggle" type="button" title="打开课堂助教">✦ AI 助教</button>
         <span id="live-lang" class="live-lang" title="Cặp ngôn ngữ (đổi trong Cài đặt)"></span>
         <select id="select-audio-source" class="source-select" title="Nguồn âm thanh (⌘1/2/3)">
           <option value="system">🔊 System</option>
@@ -92,7 +93,29 @@
         </select>
       </div>
 
-      <div id="transcript-content" data-tauri-drag-region>
+      <aside id="classroom-sidebar" class="classroom-sidebar" aria-label="课堂导航">
+        <div class="classroom-brand">
+          <div class="classroom-brand-icon">✦</div>
+          <div><strong>课堂工作台</strong><span>Oxford · Live</span></div>
+        </div>
+        <nav class="classroom-nav">
+          <button class="active" type="button"><span>◫</span>双语实时</button>
+          <button id="btn-show-highlights" type="button"><span>⌁</span>重点标记 <b id="highlight-count">0</b></button>
+          <button id="btn-open-assistant" type="button"><span>◌</span>课堂问答</button>
+        </nav>
+        <div class="classroom-sidebar-section">
+          <div class="classroom-sidebar-title">本节重点</div>
+          <div id="classroom-bookmarks" class="classroom-bookmarks">
+            <div class="classroom-bookmarks-empty">选中文字后用荧光笔标记</div>
+          </div>
+        </div>
+        <div class="classroom-sidebar-foot">
+          <span class="classroom-live-dot"></span>
+          <span>本地每 15 秒自动保存</span>
+        </div>
+      </aside>
+
+      <div id="transcript-content">
         <div class="transcript-placeholder">
           <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
             opacity="0.4">
@@ -109,9 +132,12 @@
         <div class="classroom-assistant-head">
           <div>
             <strong>课堂助教</strong>
-            <span id="classroom-provider">Ollama 本地优先 · gpt-5.4-mini 兜底</span>
+            <span id="classroom-provider">Kimi Code · gpt-5.4-mini 兜底</span>
           </div>
-          <span id="classroom-state" class="classroom-state">随时可问</span>
+          <div class="classroom-head-actions">
+            <span id="classroom-state" class="classroom-state">随时可问</span>
+            <button id="btn-classroom-close" type="button" aria-label="关闭助教">×</button>
+          </div>
         </div>
         <div class="classroom-quick-questions">
           <button type="button" data-classroom-question="用大白话解释老师刚才讲的内容">大白话解释</button>
@@ -128,6 +154,11 @@
         <button id="btn-classroom-finish" class="classroom-finish" type="button">结束课程并整理到本地 + 飞书</button>
         <div id="classroom-sync-result" class="classroom-sync-result"></div>
       </aside>
+
+      <div id="selection-toolbar" class="selection-toolbar" role="toolbar" aria-label="文字工具">
+        <button id="btn-highlight-selection" type="button">▰ 荧光笔</button>
+        <button id="btn-ask-selection" type="button">✦ 直接问</button>
+      </div>
 
       <!-- Live action row: primary start/stop + pause + TTS + overflow menu -->
       <div class="live-action-row">
