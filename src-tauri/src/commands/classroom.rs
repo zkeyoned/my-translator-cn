@@ -9,8 +9,9 @@ use wait_timeout::ChildExt;
 const CODEX: &str = "/Users/kongke/Desktop/ChatGPT.app/Contents/Resources/codex";
 const KIMI: &str = "/Users/kongke/.local/bin/kimi";
 const LARK: &str = "/opt/homebrew/bin/lark-cli";
-const CLASSROOM_PARENT: &str = "Z5c9waLPXiYnMnkXo24cOR0Inwc";
-const PERSONAL_SPACE: &str = "7666388492632476614";
+const CLASSROOM_SPACE: &str = "7665656962071251942";
+const OXFORD_FINANCE_PARENT: &str = "DPU7wadlai0yjskPnl4c4kcOn0f";
+const OXFORD_GENERAL_PARENT: &str = "EeHiwJgQsiaof9kJmJrcAWTdnTc";
 const DEEPSEEK_KEYCHAIN_SERVICE: &str = "com.kongke.MyTranslator.DeepSeek";
 const DEEPSEEK_KEYCHAIN_ACCOUNT: &str = "key";
 
@@ -194,6 +195,19 @@ pub struct SyncResult {
     pub verified: bool,
 }
 
+fn classroom_parent_token(school: &str, course: &str) -> &'static str {
+    let combined = format!("{} {}", school, course).to_lowercase();
+    if combined.contains("financial")
+        || combined.contains("finicial")
+        || combined.contains("finance")
+        || combined.contains("金融")
+    {
+        OXFORD_FINANCE_PARENT
+    } else {
+        OXFORD_GENERAL_PARENT
+    }
+}
+
 fn json_from_output(bytes: &[u8]) -> Result<Value, String> {
     let raw = String::from_utf8_lossy(bytes);
     let start = raw.find('{').ok_or_else(|| format!("飞书返回不是 JSON: {}", raw.chars().take(200).collect::<String>()))?;
@@ -201,8 +215,14 @@ fn json_from_output(bytes: &[u8]) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn sync_classroom_to_feishu(title: String, markdown: String) -> Result<SyncResult, String> {
+pub async fn sync_classroom_to_feishu(
+    title: String,
+    markdown: String,
+    school: String,
+    course: String,
+) -> Result<SyncResult, String> {
     tokio::task::spawn_blocking(move || {
+        let parent_token = classroom_parent_token(&school, &course);
         let safe_title: String = title.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).take(80).collect();
         let dir = std::env::temp_dir().join(format!("mytranslator-sync-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).map_err(|e| format!("建立同步目录失败: {e}"))?;
@@ -216,7 +236,7 @@ pub async fn sync_classroom_to_feishu(title: String, markdown: String) -> Result
         if import_json.get("ok").and_then(Value::as_bool) != Some(true) { return Err(format!("飞书导入失败: {import_json}")); }
         let token = import_json.pointer("/data/token").and_then(Value::as_str).ok_or("飞书导入成功但没有 token")?;
         let moved = Command::new(LARK)
-            .args(["wiki", "+move", "--obj-token", token, "--obj-type", "docx", "--target-space-id", PERSONAL_SPACE, "--target-parent-token", CLASSROOM_PARENT, "--as", "user", "--profile", "codex-desktop", "--format", "json"])
+            .args(["wiki", "+move", "--obj-token", token, "--obj-type", "docx", "--target-space-id", CLASSROOM_SPACE, "--target-parent-token", parent_token, "--as", "user", "--profile", "codex-desktop", "--format", "json"])
             .output().map_err(|e| format!("启动飞书归档失败: {e}"))?;
         let move_json = json_from_output(if moved.stdout.is_empty() { &moved.stderr } else { &moved.stdout })?;
         if move_json.get("ok").and_then(Value::as_bool) != Some(true) { return Err(format!("飞书移动失败，文档仍在云盘: {move_json}")); }
@@ -237,4 +257,21 @@ pub async fn sync_classroom_to_feishu(title: String, markdown: String) -> Result
             verified,
         })
     }).await.map_err(|e| format!("飞书同步任务失败: {e}"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes_finance_courses_to_finance_node() {
+        assert_eq!(classroom_parent_token("牛津大学", "Finicial day 1"), OXFORD_FINANCE_PARENT);
+        assert_eq!(classroom_parent_token("Oxford", "Financial Analysis"), OXFORD_FINANCE_PARENT);
+        assert_eq!(classroom_parent_token("牛津大学", "金融分析"), OXFORD_FINANCE_PARENT);
+    }
+
+    #[test]
+    fn routes_other_oxford_courses_to_general_node() {
+        assert_eq!(classroom_parent_token("牛津大学", "AI Workshop"), OXFORD_GENERAL_PARENT);
+    }
 }

@@ -2956,6 +2956,8 @@ class App {
                 const synced = await invoke('sync_classroom_to_feishu', {
                     title,
                     markdown: sessionStore.markdown(),
+                    school: sessionStore.school || '',
+                    course: sessionStore.course || '',
                 });
                 localStorage.setItem('last_completed_classroom_session', completedSessionId);
                 emit({ status: 'done', url: synced.url, verified: synced.verified, sessionId: completedSessionId, coachPath });
