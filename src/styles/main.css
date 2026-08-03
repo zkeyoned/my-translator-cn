@@ -2851,3 +2851,131 @@ body.expanded #library-panel { padding: 8px 6%; }
 .read-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .read-progress { font-size: 12px; color: rgba(255, 255, 255, 0.6); margin-left: auto; }
 .read-hint { font-size: 12px; color: #ff9a9a; min-height: 14px; }
+
+/* ═══════════════════════════════════════════════════════════
+   2026-08-03 Vesper 视觉优化层 — 纯样式覆盖，不改任何结构与行为
+   动机：Key 反馈「UI 不好看、部分不舒服」。
+   要点：①accent 蓝紫 → Key 品牌墨绿系（与 Momentune 深色页同源）
+        ②英文列去衬线，改与中文列同族的无衬线，阅读更稳
+        ③收编所有硬编码蓝色散点（导航、书签、resizer 等）
+        ④助教快捷问题单行横滑、气泡与输入区精修
+   回滚：删除本段即可（备份见 scratchpad/main.css.bak-20260803）
+   ═══════════════════════════════════════════════════════════ */
+
+:root {
+  --accent: #3E9B70;
+  --accent-hover: #4FB584;
+  --accent-glow: rgba(62, 155, 112, 0.16);
+  --border-focus: rgba(62, 155, 112, 0.55);
+  --bg-active: rgba(62, 155, 112, 0.16);
+}
+
+/* ① 英文原文列：去衬线，与中文列同族字体，颜色略降一档保持主次 */
+.cell-english .seg-text {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  color: #b7bec9;
+  letter-spacing: 0;
+}
+
+/* ② 双语行：行卡质感 —— 悬停更明显、内边距稍收紧 */
+.transcript-row:hover { background: rgba(255, 255, 255, 0.035); }
+.transcript-cell .seg-text.pending { font-style: normal; }
+.provisional-row .cell-english .seg-text.pending::before {
+  content: "●";
+  margin-right: 8px;
+  font-size: 8px;
+  vertical-align: 2px;
+  color: var(--accent);
+  animation: vesperPulse 1.4s ease-in-out infinite;
+}
+@keyframes vesperPulse { 0%,100% { opacity: .25 } 50% { opacity: 1 } }
+
+/* ③ 列头：小标题绿点缀 */
+.transcript-column-title { color: #8a93a0; }
+.transcript-column-title::before {
+  content: "";
+  display: inline-block;
+  width: 6px; height: 6px;
+  margin-right: 7px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: .75;
+  vertical-align: 1px;
+}
+
+/* ④ 左侧栏：品牌与导航去蓝入绿 */
+.classroom-brand-icon {
+  color: #7fd0a8 !important;
+  background: rgba(62, 155, 112, 0.16) !important;
+  border: 1px solid rgba(62, 155, 112, 0.28) !important;
+}
+.classroom-nav button.active { color: #eef7f1; background: rgba(62, 155, 112, 0.17); }
+.classroom-nav button span { color: #6fbd94; }
+.classroom-nav button b { color: #6fbd94; }
+
+/* ⑤ 助教栏：快捷问题单行横向滑动（原来换行挤成两层） */
+.classroom-quick-questions {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.classroom-quick-questions::-webkit-scrollbar { display: none; }
+.classroom-quick-questions button {
+  flex: 0 0 auto;
+  padding: 6px 11px;
+  border-color: rgba(255, 255, 255, 0.08);
+  transition: all .15s ease;
+}
+.classroom-quick-questions button:hover {
+  color: #dff0e7;
+  border-color: rgba(62, 155, 112, 0.45);
+  background: rgba(62, 155, 112, 0.12);
+}
+
+/* ⑥ 气泡：用户绿泡、AI 灰泡带细边，proactive 绿系 */
+.classroom-message { border-radius: 12px; }
+.classroom-message.user { background: #2E7D5B; border-bottom-right-radius: 4px; }
+.classroom-message.assistant {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom-left-radius: 4px;
+}
+.classroom-message.proactive {
+  border-left: 2px solid #4FB584;
+  background: rgba(62, 155, 112, 0.10);
+}
+
+/* ⑦ 输入区：聚焦绿环；发送钮随 accent 已变绿，仅补 hover */
+.classroom-compose textarea:focus {
+  outline: none;
+  border-color: rgba(62, 155, 112, 0.55);
+  box-shadow: 0 0 0 3px rgba(62, 155, 112, 0.12);
+}
+.classroom-compose button:hover:not(:disabled),
+.classroom-finish:hover:not(:disabled) { background: var(--accent-hover); }
+
+/* ⑧ 结束课程：降为描边次要钮（配合防误点） */
+.classroom-finish {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #c3cbd6;
+}
+.classroom-finish:hover:not(:disabled) {
+  background: rgba(62, 155, 112, 0.14);
+  border-color: rgba(62, 155, 112, 0.4);
+  color: #e8f3ec;
+}
+
+/* ⑨ 蓝色散点收编 */
+.assistant-resizer:hover::after { background: rgba(79, 181, 132, 0.65); }
+.bookmark-ask { color: #6fbd94; }
+.classroom-live-dot { background: #4FB584; box-shadow: 0 0 0 3px rgba(79, 181, 132, 0.1); }
+
+/* ⑩ 荧光笔标记：暖黄圆角垫，覆盖更柔和 */
+.transcript-cell mark {
+  background: rgba(255, 205, 92, 0.20);
+  box-shadow: inset 0 -2px 0 rgba(255, 205, 92, 0.55);
+  border-radius: 3px;
+  padding: 0 2px;
+}
