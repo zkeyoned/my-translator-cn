@@ -50,7 +50,7 @@ class App {
         this.sessionTargetLang = 'vi';
         this.sessionMode = 'one_way';
         this.ttsEnabled = false;  // TTS runtime toggle
-        this.isPinned = true;     // Always-on-top state
+        this.isPinned = false;    // Normal macOS window by default; pin only on demand
         this.isCompact = false;   // Compact mode (hide control bar)
         this._closing = false;    // Guard so the exit flush runs exactly once
     }
@@ -87,6 +87,7 @@ class App {
         this._bindEvents();
 
         document.addEventListener('classroom-finish-request', () => this._finishClassroomAndSync());
+        document.addEventListener('classroom-resume-request', event => this._resumeClassroomSession(event.detail?.id));
         document.addEventListener('classroom-highlight-added', event => {
             this.transcriptUI?.addHighlight(event.detail);
         });
@@ -2941,6 +2942,12 @@ class App {
             const saveResult = await sessionStore.endSession();
             if (saveResult === 'failed') throw new Error('本地课堂文档保存失败');
             const completedSessionId = sessionStore.id;
+            let coachPath = '';
+            try {
+                coachPath = await invoke('export_session_coach_file', { id: completedSessionId });
+            } catch (error) {
+                console.warn('[Classroom] ChatGPT 陪练包生成失败:', error);
+            }
 
             const started = new Date(sessionStore.createdAt || Date.now());
             const p = n => String(n).padStart(2, '0');
@@ -2950,7 +2957,8 @@ class App {
                     title,
                     markdown: sessionStore.markdown(),
                 });
-                emit({ status: 'done', url: synced.url, verified: synced.verified });
+                localStorage.setItem('last_completed_classroom_session', completedSessionId);
+                emit({ status: 'done', url: synced.url, verified: synced.verified, sessionId: completedSessionId, coachPath });
                 const settings = settingsManager.get();
                 const context = this._currentClassroomContext();
                 sessionStore.init({
@@ -2968,10 +2976,33 @@ class App {
                 await this._showSessions();
                 await this._openSession(completedSessionId, false);
             } catch (error) {
-                emit({ status: 'local-only', error: String(error) });
+                localStorage.setItem('last_completed_classroom_session', completedSessionId);
+                emit({ status: 'local-only', error: String(error), sessionId: completedSessionId, coachPath });
             }
         } catch (error) {
             emit({ status: 'local-only', error: String(error) });
+        }
+    }
+
+    async _resumeClassroomSession(id) {
+        if (!id || this.isRunning) return;
+        try {
+            await sessionStore.resumeFrom(id);
+            this.transcriptUI?.showPlaceholder();
+            for (const chunk of sessionStore.chunks) {
+                for (const seg of chunk.segments || []) {
+                    if (seg.src) this.transcriptUI?.addOriginal(seg.src, null, null);
+                    if (seg.tgt) this.transcriptUI?.addTranslation(seg.tgt);
+                }
+            }
+            this.transcriptUI?.clearHighlights();
+            for (const item of sessionStore.highlights || []) this.transcriptUI?.addHighlight(item);
+            this.sessionStartTime = new Date(sessionStore.createdAt || Date.now());
+            setActivity('live');
+            document.dispatchEvent(new CustomEvent('classroom-session-resumed', { detail: { id } }));
+            this._showToast('已继续原来的课堂记录；按开始即可接着录', 'success');
+        } catch (error) {
+            this._showToast(`恢复课堂失败：${error}`, 'error');
         }
     }
 

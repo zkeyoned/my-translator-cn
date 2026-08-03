@@ -116,6 +116,7 @@ pub fn run() {
             commands::session_store::update_session_title,
             commands::session_store::export_session_srt,
             commands::session_store::export_session_txt,
+            commands::session_store::export_session_coach_file,
             commands::session_store::search_sessions,
             commands::local_pipeline::start_local_pipeline,
             commands::local_pipeline::send_audio_to_pipeline,

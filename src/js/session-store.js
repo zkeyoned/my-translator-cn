@@ -83,6 +83,31 @@ export class SessionStore {
         return s;
     }
 
+    async resumeFrom(id) {
+        const restored = await SessionStore.resume(id);
+        this._cancelAutosave();
+        this.id = restored.id;
+        this.createdAt = restored.createdAt;
+        this.endedAt = null;
+        this.title = restored.title;
+        this.engine = restored.engine;
+        this.sourceLang = restored.sourceLang;
+        this.targetLang = restored.targetLang;
+        this.school = restored.school;
+        this.course = restored.course;
+        this.chunks = restored.chunks;
+        this.currentChunk = null;
+        this.qa = restored.qa;
+        this.summary = restored.summary;
+        this.highlights = restored.highlights;
+        this._mutations = 1;
+        this._persistedMutations = 0;
+        this._persistChain = Promise.resolve();
+        this._lastPersistAt = Date.now();
+        await this.persist();
+        return this;
+    }
+
     beginChunk({ engine, sourceLang, targetLang } = {}) {
         if (engine) this.engine = engine;
         if (sourceLang) this.sourceLang = sourceLang;
@@ -105,6 +130,9 @@ export class SessionStore {
         });
         this._mutations++;
         this._scheduleAutosave();
+        document.dispatchEvent(new CustomEvent('classroom-context-updated', {
+            detail: { count: this.totalSegmentCount(), src: src || '', tgt: tgt || '' },
+        }));
     }
 
     endChunk() {

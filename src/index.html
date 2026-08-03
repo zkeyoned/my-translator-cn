@@ -134,20 +134,24 @@
       </div>
 
       <aside id="classroom-assistant" class="classroom-assistant" aria-label="课堂助教">
+        <div id="assistant-resizer" class="assistant-resizer" aria-hidden="true"></div>
         <div class="classroom-assistant-head">
           <div>
             <strong>课堂助教</strong>
-            <span id="classroom-provider">Kimi Code · gpt-5.4-mini 兜底</span>
+            <span id="classroom-provider">DeepSeek V4 Flash · 本地兜底</span>
           </div>
           <div class="classroom-head-actions">
             <span id="classroom-state" class="classroom-state">随时可问</span>
+            <button id="btn-classroom-detach" type="button" aria-label="切换浮动助教" title="浮动小窗">↗</button>
             <button id="btn-classroom-close" type="button" aria-label="关闭助教">×</button>
           </div>
         </div>
         <div class="classroom-quick-questions">
+          <button type="button" data-classroom-question="用三句话告诉我老师现在正在讲什么、和上一段有什么关系">现在讲啥</button>
           <button type="button" data-classroom-question="用大白话解释老师刚才讲的内容">大白话解释</button>
           <button type="button" data-classroom-question="提炼老师刚才这段的三个重点">提炼重点</button>
           <button type="button" data-classroom-question="列出这段内容里我课后应该查的术语">生词与术语</button>
+          <button type="button" data-classroom-question="如果老师现在点我回答，请给我一段简短自然的英文口头回答，并附中文意思">老师点我</button>
         </div>
         <div id="classroom-messages" class="classroom-messages">
           <div class="classroom-welcome">听不懂就直接问。我会结合左边刚听到的英文和中文翻译回答。</div>
@@ -156,7 +160,9 @@
           <textarea id="classroom-question" rows="2" placeholder="例如：老师刚才这段到底在讲什么？"></textarea>
           <button id="btn-classroom-ask" type="button">问一下</button>
         </div>
+        <div class="classroom-compose-hint">Enter 换行 / 确认输入法候选 · ⌘ Enter 发送</div>
         <button id="btn-classroom-finish" class="classroom-finish" type="button">结束课程并整理到本地 + 飞书</button>
+        <button id="btn-classroom-resume" class="classroom-resume" type="button" hidden>误点结束？继续本节课录音</button>
         <div id="classroom-sync-result" class="classroom-sync-result"></div>
       </aside>
 

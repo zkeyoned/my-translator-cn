@@ -36,6 +36,13 @@ export class TranscriptUI {
         this.currentSpeaker = null; // Track current speaker to detect changes
         this.currentLanguage = null; // Track current language to detect changes
         this.lastConfidence = null; // Last confidence score from Soniox
+        // Keep finalized rows stable while live/provisional text changes. Replacing
+        // the whole transcript DOM on every token caused hover flicker, lost text
+        // selections and forced readers back to the bottom.
+        this._dualSignature = '';
+        this._contentVersion = 0;
+        this._followTail = true;
+        this._scrollTrackingBound = false;
     }
 
     get provider() {
@@ -57,7 +64,11 @@ export class TranscriptUI {
      * Update display settings
      */
     configure({ maxLines, showOriginal, fontSize, fontColor, viewMode }) {
-        if (maxLines !== undefined) this.maxChars = maxLines * 160;
+        // Classroom dual view is a durable notebook, not a five-line subtitle
+        // overlay. Keep the full class available for scrolling and highlighting.
+        if (maxLines !== undefined) {
+            this.maxChars = this.viewMode === 'dual' ? Math.max(maxLines * 160, 500000) : maxLines * 160;
+        }
         if (fontSize !== undefined) {
             this.fontSize = fontSize;
             this.container.style.setProperty('--transcript-font-size', `${fontSize}px`);
@@ -68,6 +79,7 @@ export class TranscriptUI {
         }
         if (viewMode !== undefined) {
             this.viewMode = viewMode;
+            if (viewMode === 'dual') this.maxChars = Math.max(this.maxChars, 500000);
             const overlay = document.getElementById('overlay-view');
             if (overlay) {
                 const wantsDual = viewMode === 'dual' && this._provider !== 'qwen';
@@ -92,6 +104,7 @@ export class TranscriptUI {
             createdAt: Date.now(),
         };
         this.segments.push(seg);
+        this._contentVersion++;
         // Also push a separate copy to sessionLog (never trimmed)
         this.sessionLog.push({
             original: text,
@@ -135,6 +148,7 @@ export class TranscriptUI {
             this.segments.push(newSeg);
             this.sessionLog.push({ ...newSeg });
         }
+        this._contentVersion++;
         this._render();
     }
 
@@ -207,6 +221,9 @@ export class TranscriptUI {
         this.currentLanguage = null;
         this.lastConfidence = null;
         this.contentEl = null;
+        this._dualSignature = '';
+        this._contentVersion = 0;
+        this._followTail = true;
     }
 
     /**
@@ -372,6 +389,8 @@ export class TranscriptUI {
         this.currentLanguage = null;
         this.lastConfidence = null;
         this.contentEl = null;
+        this._dualSignature = '';
+        this._contentVersion++;
     }
 
     /**
@@ -384,11 +403,13 @@ export class TranscriptUI {
     addHighlight(highlight) {
         if (!highlight?.text) return;
         this.highlights.push(highlight);
+        this._contentVersion++;
         this._render();
     }
 
     clearHighlights() {
         this.highlights = [];
+        this._contentVersion++;
         this._render();
     }
 
@@ -423,6 +444,7 @@ export class TranscriptUI {
     }
 
     _renderSingle() {
+        const shouldFollow = this._followTail;
         let html = '';
         let lastRenderedSpeaker = null;
         let lastRenderedLang = null;
@@ -473,11 +495,12 @@ export class TranscriptUI {
         const parent = this.container.parentElement;
         const scroller = (this.container.scrollHeight > this.container.clientHeight || !parent)
             ? this.container : parent;
-        this._smartScroll(scroller);
+        this._bindScrollTracking(scroller);
+        if (shouldFollow) scroller.scrollTop = scroller.scrollHeight;
     }
 
     _renderDual() {
-        const scrollState = this._getScrollState(this.container);
+        this._bindScrollTracking(this.container);
         let rows = '';
         let lastSpeaker = null;
 
@@ -503,25 +526,41 @@ export class TranscriptUI {
               </div>`;
         });
 
+        let provisionalRow = '';
         if (this.sourceProvisionalText || this.provisionalText) {
             const usingOpenAi = this.provider === 'openai';
             const english = usingOpenAi ? this.sourceProvisionalText : this.provisionalText;
             const chinese = usingOpenAi ? this.provisionalText : '';
-            rows += `
+            provisionalRow = `
               <div class="transcript-row provisional-row">
                 <div class="transcript-cell cell-chinese" data-side="chinese"><div class="seg-text pending">${chinese ? this._esc(chinese) : '正在翻译…'}</div></div>
                 <div class="transcript-cell cell-english" data-side="english"><div class="seg-text pending">${english ? this._esc(english) : '正在听…'}</div></div>
               </div>`;
         }
 
-        this.contentEl.innerHTML = `
-          <div class="transcript-columns-header">
-            <div class="transcript-column-title">中文翻译</div>
-            <div class="transcript-column-title">ENGLISH ORIGINAL</div>
-          </div>
-          <div class="transcript-rows">${rows}</div>`;
-        if (scrollState.nearBottom) this.container.scrollTop = this.container.scrollHeight;
-        else this.container.scrollTop = scrollState.scrollTop;
+        if (!this.contentEl.querySelector('.transcript-rows-final')) {
+            this.contentEl.innerHTML = `
+              <div class="transcript-columns-header">
+                <div class="transcript-column-title">中文翻译</div>
+                <div class="transcript-column-title">ENGLISH ORIGINAL</div>
+              </div>
+              <div class="transcript-rows">
+                <div class="transcript-rows-final"></div>
+                <div class="transcript-provisional-slot"></div>
+              </div>`;
+            this._dualSignature = '';
+        }
+
+        // Finalized rows only change when a real segment/highlight changes. Live
+        // recognition only touches the provisional slot, so hovering/selection is
+        // no longer destroyed several times per second.
+        const signature = String(this._contentVersion);
+        if (signature !== this._dualSignature) {
+            this.contentEl.querySelector('.transcript-rows-final').innerHTML = rows;
+            this._dualSignature = signature;
+        }
+        this.contentEl.querySelector('.transcript-provisional-slot').innerHTML = provisionalRow;
+        if (this._followTail) this.container.scrollTop = this.container.scrollHeight;
     }
 
     _decorate(text, side) {
@@ -560,6 +599,16 @@ export class TranscriptUI {
             nearBottom: (el.scrollHeight - el.scrollTop - el.clientHeight) < 100,
             scrollTop: el.scrollTop
         };
+    }
+
+    _bindScrollTracking(el) {
+        if (!el || this._scrollTrackingBound) return;
+        this._scrollTrackingBound = true;
+        el.addEventListener('scroll', () => {
+            const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+            this._followTail = distance < 120;
+            this.container.classList.toggle('reading-history', !this._followTail);
+        }, { passive: true });
     }
 
     _smartScroll(el) {

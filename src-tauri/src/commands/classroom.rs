@@ -11,6 +11,8 @@ const KIMI: &str = "/Users/kongke/.local/bin/kimi";
 const LARK: &str = "/opt/homebrew/bin/lark-cli";
 const CLASSROOM_PARENT: &str = "Z5c9waLPXiYnMnkXo24cOR0Inwc";
 const PERSONAL_SPACE: &str = "7666388492632476614";
+const DEEPSEEK_KEYCHAIN_SERVICE: &str = "com.kongke.MyTranslator.DeepSeek";
+const DEEPSEEK_KEYCHAIN_ACCOUNT: &str = "key";
 
 #[derive(Serialize)]
 pub struct AssistantReply {
@@ -21,6 +23,77 @@ pub struct AssistantReply {
 #[derive(Deserialize)]
 struct OllamaResponse {
     response: String,
+}
+
+fn deepseek_api_key() -> Result<String, String> {
+    let output = Command::new("/usr/bin/security")
+        .args([
+            "find-generic-password",
+            "-s",
+            DEEPSEEK_KEYCHAIN_SERVICE,
+            "-a",
+            DEEPSEEK_KEYCHAIN_ACCOUNT,
+            "-w",
+        ])
+        .output()
+        .map_err(|e| format!("无法读取课堂助教钥匙串: {e}"))?;
+    if !output.status.success() {
+        return Err("DeepSeek 钥匙串尚未配置".into());
+    }
+    let key = String::from_utf8(output.stdout)
+        .map_err(|_| "DeepSeek 钥匙串内容格式错误".to_string())?
+        .trim()
+        .to_string();
+    if key.is_empty() {
+        return Err("DeepSeek 钥匙串为空".into());
+    }
+    Ok(key)
+}
+
+async fn deepseek(prompt: String) -> Result<AssistantReply, String> {
+    let key = deepseek_api_key()?;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(35))
+        .build()
+        .map_err(|e| format!("DeepSeek 客户端初始化失败: {e}"))?;
+    let response = client
+        .post("https://api.deepseek.com/chat/completions")
+        .bearer_auth(key)
+        .json(&serde_json::json!({
+            "model": "deepseek-v4-flash",
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "你是 Key 在牛津课堂里的全能学习陪伴助教。你能看到的是实时双语字幕、重点和历史问答，看不到 PPT 画面。回答要快、具体、有教学感：解释概念时保留英文术语；问单词时给音标/词性/课堂语境/自然例句；问‘现在讲啥’时说明当前主题及与上一段的关系；检测到老师提问时给中文思路和一段简短自然、可以直接说出口的英文；阶段总结要区分已讲内容、易漏点和下一步。字幕没有的信息不要编造，若明显提到图表或幻灯片，应建议 Key 拍照补充。"
+                },
+                {"role": "user", "content": prompt}
+            ],
+            "thinking": {"type": "disabled"},
+            "temperature": 0.2,
+            "max_tokens": 1400,
+            "stream": false
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("DeepSeek 连接失败: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("DeepSeek 请求失败: {e}"))?
+        .json::<Value>()
+        .await
+        .map_err(|e| format!("DeepSeek 响应无法解析: {e}"))?;
+    let answer = response
+        .pointer("/choices/0/message/content")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if answer.is_empty() {
+        return Err("DeepSeek 返回了空回答".into());
+    }
+    Ok(AssistantReply {
+        answer,
+        provider: "DeepSeek V4 Flash".into(),
+    })
 }
 
 async fn ollama(prompt: String) -> Result<AssistantReply, String> {
@@ -100,11 +173,16 @@ pub async fn ask_classroom_assistant(context: String, question: String) -> Resul
         context.chars().rev().take(14000).collect::<String>().chars().rev().collect::<String>(),
         question
     );
+    if let Ok(reply) = deepseek(prompt.clone()).await {
+        return Ok(reply);
+    }
     let prompt_for_models = prompt.clone();
-    let primary = tokio::task::spawn_blocking(move || {
+    let fallback = tokio::task::spawn_blocking(move || {
         kimi(&prompt_for_models).or_else(|_| codex(prompt_for_models))
-    }).await.map_err(|e| format!("课堂助教任务失败: {e}"))?;
-    match primary {
+    })
+    .await
+    .map_err(|e| format!("课堂助教任务失败: {e}"))?;
+    match fallback {
         Ok(reply) => Ok(reply),
         Err(_) => ollama(prompt).await,
     }

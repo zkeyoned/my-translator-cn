@@ -364,6 +364,59 @@ pub fn export_session_txt(app: AppHandle, id: String) -> Result<String, String> 
     Ok(lines.join("\n"))
 }
 
+fn coach_markdown(data: &SessionData) -> String {
+    let mut out = String::new();
+    out.push_str("# ChatGPT 英语口语陪练包\n\n");
+    out.push_str("请把我当作刚上完这节课的学生。先用英文和我做 10–15 分钟语音对话：从简单复述开始，再追问概念、观点和例子；发现我的语法或表达不自然时，先让我说完，再给更自然的英语说法。不要脱离下面的课堂材料编造知识。\n\n");
+    out.push_str(&format!("- 课程：{} / {}\n", data.school, data.course));
+    out.push_str(&format!("- 课堂标题：{}\n", data.title));
+    out.push_str(&format!("- 语言：{} → {}\n\n", data.source_lang, data.target_lang));
+    if !data.summary.trim().is_empty() {
+        out.push_str("## 课后总结\n\n");
+        out.push_str(data.summary.trim());
+        out.push_str("\n\n");
+    }
+    if !data.highlights.is_empty() {
+        out.push_str("## 我标记的重点\n\n");
+        for item in &data.highlights {
+            out.push_str(&format!("- [{}] {}\n", item.ts, item.text));
+        }
+        out.push('\n');
+    }
+    if !data.qa.is_empty() {
+        out.push_str("## 我在课堂问过的问题\n\n");
+        for item in &data.qa {
+            out.push_str(&format!("### {}\n{}\n\n", item.question, item.answer));
+        }
+    }
+    out.push_str("## 双语课堂记录\n\n");
+    for seg in data.chunks.iter().flat_map(|c| c.segments.iter()) {
+        if !seg.src.trim().is_empty() {
+            out.push_str(&format!("**EN [{}]** {}\n\n", seg.ts, seg.src.trim()));
+        }
+        if !seg.tgt.trim().is_empty() {
+            out.push_str(&format!("**ZH** {}\n\n", seg.tgt.trim()));
+        }
+    }
+    out.push_str("\n（Kieran 课堂副驾驶生成）\n");
+    out
+}
+
+#[tauri::command]
+pub fn export_session_coach_file(app: AppHandle, id: String) -> Result<String, String> {
+    validate_id(&id)?;
+    let dir = sessions_dir(&app)?;
+    let (_, json_path) = session_paths(&dir, &id);
+    let json_str = fs::read_to_string(&json_path).map_err(|e| format!("Read failed: {}", e))?;
+    let data: SessionData =
+        serde_json::from_str(&json_str).map_err(|e| format!("Parse failed: {}", e))?;
+    let export_dir = dir.join("ChatGPT陪练包");
+    fs::create_dir_all(&export_dir).map_err(|e| format!("建立陪练包目录失败: {}", e))?;
+    let path = export_dir.join(format!("{}-ChatGPT英语陪练.md", id));
+    write_atomic(&path, coach_markdown(&data).as_bytes())?;
+    Ok(path.to_string_lossy().to_string())
+}
+
 #[tauri::command]
 pub fn search_sessions(app: AppHandle, query: String) -> Result<Vec<SessionListItem>, String> {
     let q = query.trim().to_lowercase();
@@ -410,4 +463,41 @@ fn add_seconds_hms(ts: &str, add: u64) -> String {
     let m = (total % 3600) / 60;
     let s = total % 60;
     format!("{:02}:{:02}:{:02}", h, m, s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coach_pack_contains_prompt_and_bilingual_material() {
+        let data = SessionData {
+            id: "test".into(),
+            created_at: "2026-08-03T10:00:00Z".into(),
+            ended_at: Some("2026-08-03T11:00:00Z".into()),
+            title: "Globalisation".into(),
+            engine: "soniox".into(),
+            source_lang: "en".into(),
+            target_lang: "zh".into(),
+            school: "Oxford".into(),
+            course: "Finance".into(),
+            duration_sec: 3600,
+            chunks: vec![Chunk {
+                started_at: "2026-08-03T10:00:00Z".into(),
+                ended_at: Some("2026-08-03T11:00:00Z".into()),
+                segments: vec![Segment {
+                    ts: "10:01:02".into(),
+                    src: "Globalisation moves in waves.".into(),
+                    tgt: "全球化呈波浪式发展。".into(),
+                }],
+            }],
+            qa: vec![],
+            summary: "全球化并非直线发展。".into(),
+            highlights: vec![],
+        };
+        let text = coach_markdown(&data);
+        assert!(text.contains("10–15 分钟语音对话"));
+        assert!(text.contains("Globalisation moves in waves."));
+        assert!(text.contains("全球化呈波浪式发展。"));
+    }
 }

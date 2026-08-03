@@ -158,7 +158,7 @@ export function anyMenuOpen() {
  * Sizes persist per-mode in localStorage (same store the app already uses
  * for window_state), so no backend settings round-trip is needed. */
 
-const EXPANDED_DEFAULT = { w: 900, h: 640 };
+const EXPANDED_DEFAULT = { w: 1280, h: 760 };
 
 let appWindowRef = null;
 let windowMode = 'overlay';
@@ -193,6 +193,9 @@ export async function applyWindowMode(mode) {
     let target = null;
     try { target = JSON.parse(localStorage.getItem(`win_size_${mode}`) || 'null'); } catch { }
     if (!target && mode === 'expanded') target = EXPANDED_DEFAULT;
+    // Migrate the old narrow layout once. Three readable columns need more room;
+    // after this the user's own resized dimensions keep persisting as before.
+    if (target && mode === 'expanded' && target.w < 1100) target = EXPANDED_DEFAULT;
     if (target) {
         applyingMode = true;
         try { await appWindowRef.setSize(new LogicalSize(target.w, target.h)); } catch { }
