@@ -2020,10 +2020,10 @@ class App {
             hintSoniox.classList.toggle('hint-warning', warn);
             if (localUnsupported) {
                 hintSoniox.textContent = this._platformOs === 'macos'
-                    ? '⚠️ Local MLX cần chip Apple Silicon — máy này không chạy được, hãy chọn engine khác.'
-                    : '⚠️ Local MLX chỉ chạy trên macOS Apple Silicon — trên máy này hãy chọn engine khác.';
+                    ? 'Local MLX 需要 Apple Silicon 芯片，这台 Mac 无法运行，请选择其他引擎。'
+                    : 'Local MLX 仅支持配备 Apple Silicon 的 macOS 设备，请选择其他引擎。';
             } else if (missingKey) {
-                hintSoniox.textContent = `⚠️ ${missingKey} cần API key — nhập key bên dưới rồi mới bắt đầu được.`;
+                hintSoniox.textContent = `${missingKey} 需要 API key，请先在下方填写。`;
             }
         }
         if (hintLocal) hintLocal.style.display = 'none';
@@ -2173,11 +2173,11 @@ class App {
             const openaiOpt = select.querySelector('option[value="openai"]');
             if (sonioxOpt) {
                 sonioxOpt.disabled = false;
-                sonioxOpt.textContent = sonioxOk ? '☁️ Soniox' : '☁️ Soniox — cần nhập key';
+                sonioxOpt.textContent = sonioxOk ? 'Soniox' : 'Soniox — 需要填写 API key';
             }
             if (openaiOpt) {
                 openaiOpt.disabled = false;
-                openaiOpt.textContent = openaiOk ? '⚡ OpenAI Realtime' : '⚡ OpenAI Realtime — cần nhập key';
+                openaiOpt.textContent = openaiOk ? 'OpenAI Realtime' : 'OpenAI Realtime — 需要填写 API key';
             }
         }
     }
@@ -2727,7 +2727,7 @@ class App {
             if (!stepEl) return;
             stepEl.querySelector('.step-icon').textContent = icon;
             stepEl.classList.toggle('active', isActive);
-            stepEl.classList.toggle('done', icon === '✅');
+            stepEl.classList.toggle('done', icon === '✓');
         };
 
         const updateProgress = (pct) => {
@@ -2772,7 +2772,7 @@ class App {
                             });
 
                             if (data.done) {
-                                updateStep(data.step, '✅', false);
+                                updateStep(data.step, '✓', false);
                             }
 
                             // Calculate overall progress
@@ -2789,8 +2789,8 @@ class App {
 
                     case 'complete':
                         updateProgress(100);
-                        statusText.textContent = '✅ ' + (data.message || 'Setup complete!');
-                        ['check', 'venv', 'packages', 'models'].forEach(s => updateStep(s, '✅', false));
+                        statusText.textContent = data.message || '安装完成';
+                        ['check', 'venv', 'packages', 'models'].forEach(s => updateStep(s, '✓', false));
 
                         // Close modal after brief delay
                         setTimeout(() => {
@@ -2800,7 +2800,7 @@ class App {
                         break;
 
                     case 'error':
-                        statusText.textContent = '❌ ' + (data.message || 'Setup failed');
+                        statusText.textContent = data.message || '安装失败';
                         cancelBtn.textContent = 'Close';
                         cancelBtn.removeEventListener('click', onCancel);
                         cancelBtn.addEventListener('click', () => {
@@ -2817,7 +2817,7 @@ class App {
 
             invoke('run_mlx_setup', { channel })
                 .catch(err => {
-                    statusText.textContent = '❌ ' + err;
+                    statusText.textContent = `安装失败：${err}`;
                     modal.style.display = 'none';
                     reject(err);
                 });
@@ -3531,14 +3531,14 @@ class App {
         };
         updater.onError = (err) => {
             const statusText = document.getElementById('update-status-text');
-            if (statusText) statusText.textContent = `⚠️ Check failed: ${err.message || err}`;
+            if (statusText) statusText.textContent = `检查更新失败：${err.message || err}`;
         };
         updater.onCheckComplete = (hasUpdate) => {
             const checkBtn = document.getElementById('btn-check-update');
             if (checkBtn) checkBtn.classList.remove('spinning');
             if (!hasUpdate && !this._pendingUpdateVersion) {
                 const statusText = document.getElementById('update-status-text');
-                if (statusText) statusText.textContent = '✅ App is up to date';
+                if (statusText) statusText.textContent = '当前已是最新版本';
             }
         };
         // Delay check slightly so app finishes loading first
@@ -3571,7 +3571,7 @@ class App {
         const statusText = document.getElementById('update-status-text');
         const actions = document.getElementById('update-actions');
         if (statusEl) statusEl.classList.add('has-update');
-        if (statusText) statusText.textContent = `🆕 Update v${version} available`;
+        if (statusText) statusText.textContent = `发现新版本 v${version}`;
         if (actions) actions.style.display = '';
 
         // 3. Show subtle hint on main screen
@@ -3641,16 +3641,16 @@ class App {
                 } catch (restartErr) {
                     // Restart failed (e.g. process plugin not available) but update IS installed
                     console.warn('[Update] Restart failed, update is installed:', restartErr);
-                    if (btnText) btnText.textContent = '✅ Updated! Restart app';
+                    if (btnText) btnText.textContent = '更新完成，请重新启动应用';
                     const statusText = document.getElementById('update-status-text');
-                    if (statusText) statusText.textContent = '✅ Update installed — close and reopen the app';
+                    if (statusText) statusText.textContent = '更新已安装，请关闭并重新打开应用';
                     if (btn) btn.disabled = true;
                 }
             } catch (err) {
                 const errMsg = err?.message || String(err);
                 if (btnText) btnText.textContent = 'Failed — try again';
                 const statusText = document.getElementById('update-status-text');
-                if (statusText) statusText.textContent = `⚠️ Install error: ${errMsg}`;
+                if (statusText) statusText.textContent = `安装更新失败：${errMsg}`;
                 if (btn) btn.disabled = false;
                 console.error('[Update]', err);
             }

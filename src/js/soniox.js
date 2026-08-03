@@ -480,13 +480,13 @@ export class SonioxClient {
 
         let userMessage = message;
         if (code === 401) {
-            userMessage = '❌ Invalid API key. Please check your key in Settings.';
+            userMessage = 'API key 无效，请在设置里检查。';
         } else if (code === 429) {
-            userMessage = '⏳ Rate limit exceeded. Please wait a moment.';
+            userMessage = '请求过于频繁，请稍后再试。';
         } else if (code === 402) {
-            userMessage = '💳 Insufficient credits. Check your Soniox account.';
+            userMessage = '账户余额不足，请检查 Soniox 账户。';
         } else if (code === 400) {
-            userMessage = `⚙️ Config error: ${message}`;
+            userMessage = `配置错误：${message}`;
         }
 
         this._setStatus('error');

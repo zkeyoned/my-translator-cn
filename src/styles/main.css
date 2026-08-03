@@ -1066,7 +1066,7 @@ body.expanded.assistant-detached .classroom-assistant-head { cursor:move; user-s
 }
 
 .low-confidence::after {
-  content: ' ⚠';
+  content: ' !';
   font-size: 0.7em;
   color: var(--warning);
   opacity: 0.6;
