@@ -9,9 +9,9 @@ use wait_timeout::ChildExt;
 const CODEX: &str = "/Users/kongke/Desktop/ChatGPT.app/Contents/Resources/codex";
 const KIMI: &str = "/Users/kongke/.local/bin/kimi";
 const LARK: &str = "/opt/homebrew/bin/lark-cli";
-const CLASSROOM_SPACE: &str = "7665656962071251942";
-const OXFORD_FINANCE_PARENT: &str = "DPU7wadlai0yjskPnl4c4kcOn0f";
-const OXFORD_GENERAL_PARENT: &str = "EeHiwJgQsiaof9kJmJrcAWTdnTc";
+const CLASSROOM_SPACE: &str = "7669805366422555858";
+const OXFORD_FINANCE_PARENT: &str = "D33JwYLJ7ilXInkL76Cc0HPXn8d";
+const OXFORD_GENERAL_PARENT: &str = "VHozwRRaAi3tlHkVtcecGrDynfe";
 const DEEPSEEK_KEYCHAIN_SERVICE: &str = "com.kongke.MyTranslator.DeepSeek";
 const DEEPSEEK_KEYCHAIN_ACCOUNT: &str = "key";
 
@@ -262,6 +262,13 @@ pub async fn sync_classroom_to_feishu(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uses_independent_classroom_archive_space() {
+        assert_eq!(CLASSROOM_SPACE, "7669805366422555858");
+        assert_eq!(OXFORD_FINANCE_PARENT, "D33JwYLJ7ilXInkL76Cc0HPXn8d");
+        assert_eq!(OXFORD_GENERAL_PARENT, "VHozwRRaAi3tlHkVtcecGrDynfe");
+    }
 
     #[test]
     fn routes_finance_courses_to_finance_node() {
