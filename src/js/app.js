@@ -360,6 +360,13 @@ class App {
             }
         });
 
+        // Trash bin — deleted sessions live here for 30 days
+        document.getElementById('btn-open-trash')?.addEventListener('click', () => this._showTrash());
+        document.getElementById('btn-trash-back')?.addEventListener('click', () => {
+            document.getElementById('trash-panel').style.display = 'none';
+            document.getElementById('sessions-list-panel').style.display = '';
+        });
+
         // Settings form elements
         this._bindSettingsForm();
 
@@ -570,7 +577,7 @@ class App {
             const sidInput = document.getElementById('input-tiktok-session');
             if (m && m[1] && sidInput && sidInput.value !== m[1]) {
                 sidInput.value = m[1];
-                this._showToast('sessionid extracted from cURL ✓', 'success');
+                this._showToast('已从 cURL 提取 sessionid', 'success');
             }
         });
 
@@ -806,7 +813,7 @@ class App {
         if (subT) {
             subT.textContent =
                 `${engineNames[mode] || mode} · ${s.source_language || 'auto'} → ${s.target_language || 'vi'}` +
-                (hasKey ? '' : ' · ⚠️ chưa có API key');
+                (hasKey ? '' : ' · 尚未设置 API key');
         }
 
         // TTS card: cloud-realtime engines run text-only — reflect on the card, never hide.
@@ -1157,11 +1164,11 @@ class App {
                 google: 'Google Chirp 3 HD',
                 elevenlabs: 'ElevenLabs',
             }[provider] || provider;
-            this._showToast(`TTS narration ON 🔊 (${label})`, 'success');
+            this._showToast(`朗读已开启（${label}）`, 'success');
         } else {
             tts.disconnect();
             audioPlayer.stop();
-            this._showToast('TTS narration OFF 🔇', 'success');
+            this._showToast('朗读已关闭', 'success');
         }
     }
 
@@ -1425,7 +1432,7 @@ class App {
                     `<label style="flex:1;display:flex;align-items:center;gap:6px;cursor:pointer;">` +
                     `<input type="radio" name="local-voice" value="${v.id}" ${checked} />` +
                     `<span>${this._esc(v.display)}</span></label>` +
-                    `<button type="button" class="icon-btn small btn-local-delete" data-id="${v.id}" title="Delete">🗑️</button>`;
+                    `<button type="button" class="icon-btn small btn-local-delete" data-id="${v.id}" title="删除"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"><polyline points=\"3 6 5 6 21 6\"/><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/></svg></button>`;
             } else {
                 row.innerHTML =
                     `<span style="flex:1;color:var(--text-muted,#888);">${this._esc(v.display)} · ${sizeMb} MB</span>` +
@@ -2760,8 +2767,8 @@ class App {
                             const steps = ['check', 'venv', 'packages', 'models'];
                             const currentIdx = steps.indexOf(data.step);
                             steps.forEach((s, i) => {
-                                if (i < currentIdx) updateStep(s, '✅', false);
-                                else if (i === currentIdx) updateStep(s, '🔄', true);
+                                if (i < currentIdx) updateStep(s, '✓', false);
+                                else if (i === currentIdx) updateStep(s, '⟳', true);
                             });
 
                             if (data.done) {
@@ -3229,6 +3236,87 @@ class App {
 
     // ─── Session History ───────────────────────────────────
 
+    // ── 回收站：删除的课程在这里保留 30 天 ──────────────────
+    async _showTrash() {
+        const panel = document.getElementById('trash-panel');
+        const listPanel = document.getElementById('sessions-list-panel');
+        const listEl = document.getElementById('trash-list');
+        if (!panel || !listEl) return;
+
+        listPanel.style.display = 'none';
+        panel.style.display = '';
+        listEl.innerHTML = '<div class="sessions-empty">载入中…</div>';
+
+        try {
+            const items = await invoke('list_trashed_sessions');
+            if (!items.length) {
+                listEl.innerHTML = '<div class="sessions-empty">回收站是空的</div>';
+                return;
+            }
+            listEl.innerHTML = items.map((item) => this._renderTrashItem(item)).join('');
+
+            listEl.querySelectorAll('.trash-restore-btn').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    try {
+                        await invoke('restore_trashed_session', { trashId: btn.dataset.trashId });
+                        this._showToast('已恢复到课程库');
+                        await this._showTrash();
+                    } catch (err) {
+                        this._showToast(`恢复失败：${err}`, 'error');
+                    }
+                });
+            });
+
+            listEl.querySelectorAll('.trash-purge-btn').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const ok = await window.macConfirm({
+                        title: `彻底删除「${btn.dataset.title || '这节课'}」？`,
+                        body: '这一步无法撤销，字幕和笔记将永久消失。',
+                        confirmText: '永久删除',
+                        destructive: true,
+                    });
+                    if (!ok) return;
+                    try {
+                        await invoke('purge_trashed_session', { trashId: btn.dataset.trashId });
+                        this._showToast('已永久删除');
+                        await this._showTrash();
+                    } catch (err) {
+                        this._showToast(`删除失败：${err}`, 'error');
+                    }
+                });
+            });
+        } catch (err) {
+            listEl.innerHTML = `<div class="sessions-empty">读取回收站失败：${this._esc(String(err))}</div>`;
+        }
+    }
+
+    _renderTrashItem(item) {
+        const title = item.title || '未命名课程';
+        const context = [item.school, item.course].filter(Boolean).join(' · ');
+        const segs = item.segment_count > 0 ? `${item.segment_count} 段` : '';
+        const left = this._trashDaysLeft(item.expires_at);
+        return `
+          <div class="trash-item">
+            <div class="trash-item-main">
+              <div class="trash-item-title">${this._esc(title)}</div>
+              <div class="trash-item-meta">${this._esc(context)}${segs ? ` · ${segs}` : ''}${left ? ` · ${left}` : ''}</div>
+            </div>
+            <div class="trash-item-actions">
+              <button class="trash-restore-btn" type="button" data-trash-id="${this._escAttr(item.trash_id)}">恢复</button>
+              <button class="trash-purge-btn" type="button" data-trash-id="${this._escAttr(item.trash_id)}" data-title="${this._escAttr(title)}">永久删除</button>
+            </div>
+          </div>`;
+    }
+
+    _trashDaysLeft(expiresAt) {
+        if (!expiresAt) return '';
+        const expires = new Date(expiresAt).getTime();
+        if (Number.isNaN(expires)) return '';
+        const days = Math.ceil((expires - Date.now()) / 86400000);
+        if (days <= 0) return '即将清除';
+        return `${days} 天后清除`;
+    }
+
     async _showSessions(query) {
         const listEl = document.getElementById('sessions-list');
         const listPanel = document.getElementById('sessions-list-panel');
@@ -3236,6 +3324,8 @@ class App {
 
         if (listPanel) listPanel.style.display = '';
         if (viewer) viewer.style.display = 'none';
+        const trashPanel = document.getElementById('trash-panel');
+        if (trashPanel) trashPanel.style.display = 'none';
         if (!listEl) return;
 
         listEl.innerHTML = '<div class="sessions-loading">Loading...</div>';
@@ -3269,10 +3359,19 @@ class App {
                         this._showToast('Cannot delete the active session — Stop it first', 'error');
                         return;
                     }
-                    if (!confirm('Delete this session permanently?')) return;
+                    const item = btn.closest('.session-item');
+                    const name = item?.querySelector('.session-item-title')?.textContent?.trim();
+                    const ok = await window.macConfirm({
+                        title: name ? `删除「${name}」？` : '删除这节课？',
+                        body: '将移到回收站，30 天内可以恢复；到期后自动清除。',
+                        confirmText: '删除',
+                        destructive: true,
+                    });
+                    if (!ok) return;
                     try {
                         await invoke('delete_session', { id });
                         await this._showSessions();
+                        this._showToast('已移到回收站，30 天内可恢复');
                     } catch (err) {
                         this._showToast(`Delete failed: ${err}`, 'error');
                     }

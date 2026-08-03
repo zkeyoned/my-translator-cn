@@ -676,7 +676,7 @@ export class TranscriptUI {
             'ro': '🇷🇴', 'hu': '🇭🇺', 'uk': '🇺🇦', 'he': '🇮🇱',
             'ms': '🇲🇾', 'tl': '🇵🇭', 'bn': '🇧🇩', 'ta': '🇱🇰',
         };
-        const flag = flags[langCode] || '🌐';
+        const flag = flags[langCode] || String(langCode || '').toUpperCase();
         return `${flag} ${langCode.toUpperCase()}`;
     }
 }

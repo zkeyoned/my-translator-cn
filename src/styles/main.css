@@ -3334,3 +3334,179 @@ label, .setting-label { color: var(--mac-label); }
 }
 .tts-action-btn:hover, .more-action-btn:hover { background: #fafafa; color: var(--mac-label); }
 .tts-action-btn.active { background: rgba(62,155,112,.12); color: var(--accent); border-color: rgba(62,155,112,.35); }
+
+/* ═══════════════════════════════════════════════════════════
+   2026-08-03 Vesper · 原生化补丁（Key：「emoji 颜文字真丑」「要 Finder 那种原生感」）
+   ①全站 emoji 图标 → SF Symbols 风格线条 SVG（结构改动见 index.html）
+   ②侧边栏按 Finder 侧栏规格重排；③macOS 风格确认对话框；④回收站页面
+   ═══════════════════════════════════════════════════════════ */
+
+/* 线条图标统一规格：跟随文字色，视觉重量与 SF Symbols 一致 */
+.sfx { flex: 0 0 auto; vertical-align: -2px; }
+.activity-tab { display: inline-flex; align-items: center; gap: 6px; }
+.activity-tab .sfx { opacity: .85; }
+.activity-tab.active .sfx { opacity: 1; }
+.engine-pill-icon { display: inline-flex; align-items: center; }
+.classroom-toggle { display: inline-flex; align-items: center; gap: 5px; }
+.classroom-brand-icon { display: inline-flex; align-items: center; justify-content: center; }
+#btn-ask-selection { display: inline-flex; align-items: center; gap: 5px; }
+.settings-card-icon { display: inline-flex; align-items: center; color: var(--mac-label-2); }
+.engine-card-icon { display: inline-flex; align-items: center; justify-content: center; color: var(--accent); }
+
+/* ── 侧边栏：对齐 Finder 侧栏的尺寸与手感 ─────────────── */
+.classroom-nav { gap: 1px; }
+.classroom-nav button {
+  gap: 9px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+.classroom-nav button span {
+  width: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mac-label-2);
+}
+.classroom-nav button.active {
+  font-weight: 500;
+  background: var(--mac-fill);
+  box-shadow: none;
+}
+.classroom-nav button.active span { color: var(--accent); }
+.classroom-nav button b {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--mac-label-3);
+}
+.classroom-sidebar-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  color: var(--mac-label-3);
+}
+
+/* ── macOS 风格确认对话框 ─────────────────────────────── */
+.mac-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+.mac-dialog {
+  width: 288px;
+  padding: 20px 18px 14px;
+  border-radius: 14px;
+  background: rgba(250, 250, 252, 0.98);
+  border: .5px solid rgba(0, 0, 0, 0.10);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28), 0 0 0 .5px rgba(0, 0, 0, 0.04);
+  text-align: center;
+  animation: macDialogIn .16s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+@keyframes macDialogIn {
+  from { opacity: 0; transform: scale(0.94); }
+  to   { opacity: 1; transform: scale(1); }
+}
+.mac-dialog-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+  color: var(--mac-label-2);
+}
+.mac-dialog-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--mac-label);
+}
+.mac-dialog-body {
+  margin-top: 5px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--mac-label-2);
+}
+.mac-dialog-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+.mac-dialog-btn {
+  flex: 1;
+  height: 26px;
+  border-radius: 7px;
+  border: .5px solid rgba(0, 0, 0, 0.12);
+  background: #fff;
+  color: var(--mac-label);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
+}
+.mac-dialog-btn:hover { background: #f5f5f7; }
+.mac-dialog-btn.primary { border-color: transparent; background: var(--accent); color: #fff; }
+.mac-dialog-btn.primary:hover { background: var(--accent-hover); }
+.mac-dialog-btn.primary.destructive { background: #ff3b30; }
+.mac-dialog-btn.primary.destructive:hover { background: #ff453a; }
+.mac-dialog-btn:focus-visible { outline: 3px solid rgba(62, 155, 112, 0.35); outline-offset: 1px; }
+
+/* ── 回收站 ───────────────────────────────────────────── */
+.trash-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: rgba(250, 250, 252, 0.86);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border-bottom: 1px solid var(--mac-hairline-soft);
+}
+.trash-title strong { display: block; font-size: 13px; font-weight: 600; color: var(--mac-label); }
+.trash-title span { display: block; margin-top: 2px; font-size: 11px; color: var(--mac-label-3); }
+#trash-list { padding: 10px 14px 20px; display: flex; flex-direction: column; gap: 7px; }
+.trash-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--mac-panel-solid);
+  border: 1px solid var(--mac-hairline-soft);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.trash-item-main { flex: 1; min-width: 0; }
+.trash-item-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mac-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trash-item-meta { margin-top: 3px; font-size: 11px; color: var(--mac-label-3); }
+.trash-item-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+.trash-item-actions button {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: .5px solid rgba(0, 0, 0, 0.12);
+  background: #fff;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--mac-label);
+  cursor: pointer;
+}
+.trash-restore-btn:hover { background: rgba(62, 155, 112, 0.10); border-color: rgba(62, 155, 112, 0.35); color: var(--accent); }
+.trash-purge-btn { color: #ff3b30; }
+.trash-purge-btn:hover { background: rgba(255, 59, 48, 0.09); border-color: rgba(255, 59, 48, 0.32); }

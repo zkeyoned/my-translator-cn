@@ -113,7 +113,7 @@ function renderBookmarks() {
     const el = document.createElement('button');
     el.type = 'button';
     el.className = 'classroom-bookmark';
-    el.innerHTML = `<em>${item.ts} · ${item.side === 'english' ? '英文' : '中文'}</em>${escapeHtml(item.text)}<span class="bookmark-ask">✦ 问</span>`;
+    el.innerHTML = `<em>${item.ts} · ${item.side === 'english' ? '英文' : '中文'}</em>${escapeHtml(item.text)}<span class="bookmark-ask">· 问</span>`;
     el.addEventListener('click', event => {
       if (event.target.closest('.bookmark-ask')) {
         setAssistantOpen(true);
