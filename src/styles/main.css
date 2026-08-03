@@ -2979,3 +2979,358 @@ body.expanded #library-panel { padding: 8px 6%; }
   border-radius: 3px;
   padding: 0 2px;
 }
+
+/* ═══════════════════════════════════════════════════════════
+   2026-08-03 Vesper · Apple Vibrancy 主题层（Key 指定「苹果生态质感」）
+   做法：浅色 vibrancy（半透明白 + 背景模糊），SF 字体栈，细分隔线，
+        克制的圆角与阴影；accent 保留 Key 的墨绿。
+   范围：纯样式覆盖，不改结构/id/行为。整段删除即可回到深色版。
+   备份：scratchpad/main.css.bak2-preapple
+   ═══════════════════════════════════════════════════════════ */
+
+:root {
+  /* macOS 系统色（浅色模式） */
+  --mac-bg: rgba(246, 246, 248, 0.82);
+  --mac-panel: rgba(255, 255, 255, 0.72);
+  --mac-panel-solid: #ffffff;
+  --mac-sidebar: rgba(242, 242, 245, 0.78);
+  --mac-hairline: rgba(0, 0, 0, 0.09);
+  --mac-hairline-soft: rgba(0, 0, 0, 0.055);
+  --mac-label: #1d1d1f;
+  --mac-label-2: rgba(60, 60, 67, 0.62);
+  --mac-label-3: rgba(60, 60, 67, 0.36);
+  --mac-fill: rgba(120, 120, 128, 0.10);
+  --mac-fill-hover: rgba(120, 120, 128, 0.16);
+  --mac-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.06);
+
+  /* 覆盖原深色 token */
+  --bg-primary: var(--mac-bg);
+  --bg-secondary: var(--mac-panel);
+  --bg-glass: var(--mac-panel);
+  --bg-input: rgba(255, 255, 255, 0.86);
+  --bg-hover: var(--mac-fill);
+  --bg-active: rgba(62, 155, 112, 0.14);
+  --border-subtle: var(--mac-hairline-soft);
+  --border-light: var(--mac-hairline);
+  --text-primary: var(--mac-label);
+  --text-secondary: var(--mac-label-2);
+  --text-muted: var(--mac-label-3);
+  --text-provisional: rgba(60, 60, 67, 0.42);
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+}
+
+html, body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+               "PingFang SC", "Helvetica Neue", sans-serif;
+  color: var(--mac-label);
+}
+
+/* ── 窗口壳与顶栏 ─────────────────────────────────────── */
+body.expanded #overlay-view {
+  background: linear-gradient(180deg, rgba(250,250,252,0.95) 0%, rgba(244,244,247,0.95) 100%);
+}
+#drag-region, #settings-drag {
+  background: rgba(250, 250, 252, 0.72);
+  backdrop-filter: saturate(180%) blur(30px);
+  -webkit-backdrop-filter: saturate(180%) blur(30px);
+  border-bottom: 1px solid var(--mac-hairline-soft);
+}
+.compact-mode:hover #drag-region.compact-hidden { background: rgba(250,250,252,0.95); }
+.icon-btn { color: var(--mac-label-2); }
+.icon-btn:hover { background: var(--mac-fill); color: var(--mac-label); }
+.icon-btn.active { color: var(--accent); background: rgba(62,155,112,.12); }
+.close-btn:hover { background: rgba(255, 69, 58, 0.14); color: #ff453a; }
+
+.activity-switcher { background: var(--mac-fill); border-radius: 8px; padding: 2px; }
+.activity-tab { color: var(--mac-label-2); border-radius: 6px; }
+.activity-tab.active {
+  color: var(--mac-label);
+  background: var(--mac-panel-solid);
+  box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 0 0 .5px rgba(0,0,0,.04);
+}
+
+/* ── 状态行 / 引擎药丸 ────────────────────────────────── */
+body.expanded .live-status-row,
+body.expanded .live-action-row {
+  background: rgba(250, 250, 252, 0.78);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border-color: var(--mac-hairline-soft);
+}
+.engine-pill { background: var(--mac-fill); border: 0; border-radius: 8px; padding: 2px; }
+.engine-pill-btn { color: var(--mac-label-2); border-radius: 6px; }
+.engine-pill-btn:hover:not(:disabled):not(.active) { color: var(--mac-label); }
+.engine-pill-btn.active {
+  color: var(--mac-label);
+  background: var(--mac-panel-solid);
+  box-shadow: 0 1px 2px rgba(0,0,0,.08);
+}
+.status-text { color: var(--mac-label-2); }
+.classroom-toggle {
+  color: var(--accent);
+  background: rgba(62,155,112,.10);
+  border: 1px solid rgba(62,155,112,.22);
+  border-radius: 7px;
+}
+.classroom-toggle:hover { background: rgba(62,155,112,.16); }
+.source-select, .live-lang {
+  color: var(--mac-label-2);
+  background: var(--mac-panel-solid);
+  border: 1px solid var(--mac-hairline);
+  border-radius: 7px;
+  box-shadow: 0 1px 1px rgba(0,0,0,.03);
+}
+
+/* ── 左侧课堂栏 ───────────────────────────────────────── */
+body.expanded .classroom-sidebar {
+  background: var(--mac-sidebar);
+  backdrop-filter: saturate(180%) blur(30px);
+  -webkit-backdrop-filter: saturate(180%) blur(30px);
+  border-right: 1px solid var(--mac-hairline-soft);
+}
+.classroom-brand-icon {
+  color: #ffffff !important;
+  background: var(--accent) !important;
+  border: 0 !important;
+  box-shadow: 0 2px 6px rgba(62,155,112,.30);
+}
+.classroom-brand strong { color: var(--mac-label); }
+.classroom-brand span { color: var(--mac-label-3); }
+.classroom-context-editor label { color: var(--mac-label-3); }
+.classroom-context-editor input {
+  color: var(--mac-label);
+  background: var(--mac-panel-solid);
+  border: 1px solid var(--mac-hairline);
+  border-radius: 7px;
+  box-shadow: 0 1px 1px rgba(0,0,0,.03);
+}
+.classroom-context-editor input:focus {
+  border-color: rgba(62,155,112,.55);
+  box-shadow: 0 0 0 3px rgba(62,155,112,.14);
+  outline: none;
+}
+.classroom-nav button { color: var(--mac-label-2); }
+.classroom-nav button:hover { color: var(--mac-label); background: var(--mac-fill); }
+.classroom-nav button.active {
+  color: var(--mac-label);
+  background: var(--mac-panel-solid);
+  box-shadow: 0 1px 2px rgba(0,0,0,.07), 0 0 0 .5px rgba(0,0,0,.03);
+}
+.classroom-nav button span, .classroom-nav button b { color: var(--accent); }
+.classroom-sidebar-title { color: var(--mac-label-3); }
+.classroom-bookmarks-empty { color: var(--mac-label-3); }
+.classroom-bookmark {
+  color: var(--mac-label);
+  background: rgba(255, 214, 102, 0.13);
+  border: 1px solid rgba(214, 162, 40, 0.22);
+  border-radius: 9px;
+}
+.classroom-bookmark em { color: var(--mac-label-3); }
+.bookmark-ask { color: var(--accent); }
+.classroom-sidebar-foot { color: var(--mac-label-3); }
+
+/* ── 双语字幕区（主角） ───────────────────────────────── */
+body.expanded #transcript-content { background: transparent; }
+.transcript-columns-header {
+  background: rgba(250, 250, 252, 0.86);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border-bottom: 1px solid var(--mac-hairline);
+}
+.transcript-column-title { color: var(--mac-label-3); }
+.transcript-row { border-bottom: 1px solid var(--mac-hairline-soft); }
+.transcript-row:hover { background: rgba(0, 0, 0, 0.022); }
+.transcript-cell:first-child { border-right: 1px solid var(--mac-hairline-soft); }
+.transcript-cell .seg-text { color: var(--mac-label); }
+.cell-english .seg-text { color: rgba(60, 60, 67, 0.72); }
+.transcript-cell .seg-text.pending { color: var(--mac-label-3); }
+.transcript-cell .speaker-label { color: #b26b00; }
+.transcript-cell mark {
+  background: rgba(255, 204, 0, 0.30);
+  box-shadow: inset 0 -2px 0 rgba(214, 162, 40, 0.5);
+}
+.transcript-placeholder { color: var(--mac-label-3); }
+@keyframes bookmarkFlash { 0%,100%{background:transparent} 35%{background:rgba(255,204,0,.16)} }
+
+/* ── 助教栏 ───────────────────────────────────────────── */
+body.expanded .classroom-assistant {
+  background: var(--mac-sidebar);
+  backdrop-filter: saturate(180%) blur(30px);
+  -webkit-backdrop-filter: saturate(180%) blur(30px);
+  border-left: 1px solid var(--mac-hairline-soft);
+  box-shadow: -10px 0 30px rgba(0, 0, 0, 0.04);
+}
+body.expanded.assistant-detached .classroom-assistant {
+  background: rgba(252, 252, 253, 0.96);
+  border: 1px solid var(--mac-hairline);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.18), 0 0 0 .5px rgba(0,0,0,.05);
+}
+.classroom-assistant-head strong { color: var(--mac-label); }
+.classroom-assistant-head span { color: var(--mac-label-3); }
+.classroom-head-actions button { color: var(--mac-label-2); background: var(--mac-fill); }
+.classroom-head-actions button:hover { background: var(--mac-fill-hover); color: var(--mac-label); }
+.classroom-quick-questions button {
+  color: var(--mac-label-2);
+  background: var(--mac-panel-solid);
+  border: 1px solid var(--mac-hairline);
+  box-shadow: 0 1px 1px rgba(0,0,0,.03);
+}
+.classroom-quick-questions button:hover {
+  color: var(--accent);
+  border-color: rgba(62,155,112,.40);
+  background: rgba(62,155,112,.08);
+}
+.classroom-welcome { color: var(--mac-label-3); }
+.classroom-message.user { background: var(--accent); color: #fff; box-shadow: 0 1px 2px rgba(62,155,112,.24); }
+.classroom-message.assistant {
+  color: var(--mac-label);
+  background: var(--mac-panel-solid);
+  border: 1px solid var(--mac-hairline-soft);
+  box-shadow: 0 1px 2px rgba(0,0,0,.04);
+}
+.classroom-message.proactive {
+  background: rgba(62,155,112,.09);
+  border-left: 2px solid var(--accent);
+  color: var(--mac-label);
+}
+.classroom-compose textarea {
+  color: var(--mac-label);
+  background: var(--mac-panel-solid);
+  border: 1px solid var(--mac-hairline);
+  box-shadow: 0 1px 1px rgba(0,0,0,.03);
+}
+.classroom-compose-hint { color: var(--mac-label-3); }
+.classroom-resume { background: var(--mac-fill); color: var(--mac-label); }
+.classroom-resume:hover { background: var(--mac-fill-hover); }
+.classroom-finish { border-color: var(--mac-hairline); color: var(--mac-label-2); }
+.classroom-finish:hover:not(:disabled) {
+  background: rgba(62,155,112,.10);
+  border-color: rgba(62,155,112,.35);
+  color: var(--accent);
+}
+.classroom-sync-result { color: var(--mac-label-3); }
+
+/* ── 底部操作行 ───────────────────────────────────────── */
+.btn-primary, .classroom-compose button {
+  background: var(--accent);
+  box-shadow: 0 1px 2px rgba(62,155,112,.28);
+}
+.btn-primary:hover, .classroom-compose button:hover:not(:disabled) { background: var(--accent-hover); }
+.btn-secondary, .btn-icon {
+  color: var(--mac-label);
+  background: var(--mac-panel-solid);
+  border: 1px solid var(--mac-hairline);
+  box-shadow: 0 1px 1px rgba(0,0,0,.03);
+}
+.btn-secondary:hover, .btn-icon:hover { background: #fafafa; }
+.font-controls, .color-controls {
+  background: rgba(252,252,253,.96);
+  border: 1px solid var(--mac-hairline);
+  box-shadow: var(--mac-shadow);
+}
+
+/* ── 选择工具条 ───────────────────────────────────────── */
+.selection-toolbar {
+  background: rgba(252, 252, 253, 0.97);
+  border: 1px solid var(--mac-hairline);
+  box-shadow: 0 8px 26px rgba(0,0,0,.16), 0 0 0 .5px rgba(0,0,0,.04);
+}
+.selection-toolbar button { color: var(--mac-label); }
+.selection-toolbar button:hover { background: var(--mac-fill); }
+
+/* ── 课程库 / 归档阅读 ────────────────────────────────── */
+.sessions-header, .session-viewer-header {
+  background: rgba(250,250,252,.82);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border-bottom: 1px solid var(--mac-hairline-soft);
+}
+.session-school-title { color: var(--mac-label); }
+.session-course-group > summary { color: var(--mac-label-2); }
+.session-item, .session-card {
+  background: var(--mac-panel-solid);
+  border: 1px solid var(--mac-hairline-soft);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.04);
+}
+.session-item:hover, .session-card:hover { background: #fbfbfc; box-shadow: var(--mac-shadow); }
+.session-meta-dim { color: var(--mac-label-3); }
+.session-delete-btn { color: var(--mac-label-3); }
+.session-delete-btn:hover { color: #ff3b30; background: rgba(255,59,48,.10); }
+.archive-meta, .archive-highlight small { color: var(--mac-label-3); }
+.archive-zh, .archive-highlight strong { color: var(--mac-label); }
+.archive-en { color: rgba(60,60,67,.72); }
+.archive-highlight span { color: #b26b00; }
+.archive-chat-row.assistant .archive-bubble {
+  color: var(--mac-label);
+  background: var(--mac-panel-solid);
+  border: 1px solid var(--mac-hairline-soft);
+}
+.archive-summary p { color: rgba(60,60,67,.78); }
+
+/* ── 设置 / 引擎卡片 / 弹窗 ───────────────────────────── */
+.modal-overlay, .setup-modal-overlay { background: rgba(0, 0, 0, 0.28); backdrop-filter: blur(6px); }
+.modal, .setup-modal, .engine-picker {
+  background: rgba(252,252,253,.98);
+  border: 1px solid var(--mac-hairline);
+  box-shadow: 0 24px 70px rgba(0,0,0,.22), 0 0 0 .5px rgba(0,0,0,.05);
+}
+.engine-picker-title { color: var(--mac-label); }
+.engine-picker-hint, .engine-card-meta { color: var(--mac-label-3); }
+.engine-card {
+  color: var(--mac-label);
+  background: var(--mac-panel-solid);
+  border: 1px solid var(--mac-hairline);
+  box-shadow: 0 1px 2px rgba(0,0,0,.04);
+}
+.engine-card:hover { box-shadow: var(--mac-shadow); }
+.engine-card.selected { border-color: rgba(62,155,112,.5); box-shadow: 0 0 0 3px rgba(62,155,112,.14); }
+.engine-card-name { color: var(--mac-label); }
+.engine-card-feats { color: var(--mac-label-2); }
+.key-status.checking { color: var(--mac-label-3); }
+.key-status.bad { color: #ff3b30; }
+.cost-warning, .cost-warning strong { color: #b26b00; }
+#read-input {
+  color: var(--mac-label);
+  background: var(--mac-panel-solid);
+  border: 1px solid var(--mac-hairline);
+}
+.read-hint, .read-chunk.error { color: #ff3b30; }
+input[type="text"], input[type="password"], select, textarea {
+  color: var(--mac-label);
+  background: var(--mac-panel-solid);
+  border: 1px solid var(--mac-hairline);
+}
+label, .setting-label { color: var(--mac-label); }
+.setting-hint, .hint { color: var(--mac-label-3); }
+
+/* ── 滚动条：macOS 细滑块 ─────────────────────────────── */
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb {
+  background: rgba(0,0,0,.20);
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(0,0,0,.32); background-clip: content-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* 补：底部次要动作键在浅色下改为灰底深图标（原为实心绿，禁用态发脏） */
+.action-btn {
+  background: var(--mac-fill);
+  color: var(--mac-label);
+  border: 1px solid var(--mac-hairline-soft);
+}
+.action-btn:hover { background: var(--mac-fill-hover); box-shadow: none; }
+.action-btn:disabled { opacity: .45; }
+.action-btn.recording { background: #ff3b30; color: #fff; border-color: transparent; }
+.action-btn.recording:hover { background: #ff453a; }
+.tts-action-btn, .more-action-btn {
+  color: var(--mac-label-2);
+  background: var(--mac-panel-solid);
+  border: 1px solid var(--mac-hairline);
+}
+.tts-action-btn:hover, .more-action-btn:hover { background: #fafafa; color: var(--mac-label); }
+.tts-action-btn.active { background: rgba(62,155,112,.12); color: var(--accent); border-color: rgba(62,155,112,.35); }
