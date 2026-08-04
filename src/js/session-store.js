@@ -309,14 +309,24 @@ export class SessionStore {
     }
 
     _autoTitle() {
+        // 课堂场景下「课程 · 日期」比第一句字幕稳定得多：开场那句多半是寒暄、
+        // 环境噪音或串进来的其他声音（Key 2026-08-04 遇到标题变成「我将监督48小时。」）。
+        const date = this._formatDateTime(this.createdAt).slice(0, 10);
+        const course = (this.course || '').trim();
+        if (course && course !== '未分类课程') return `${course} · ${date}`;
+        const school = (this.school || '').trim();
+        if (school && school !== '未分类学校') return `${school} · ${date}`;
+
+        // 没填课程信息时才回退到字幕，并跳过太短的碎片
         for (const chunk of this._allChunks()) {
             for (const seg of chunk.segments) {
-                if (seg.tgt && seg.tgt.trim()) {
-                    return seg.tgt.trim().split(/\s+/).slice(0, 7).join(' ').slice(0, 80);
+                const text = (seg.tgt || '').trim();
+                if (text.length >= 8) {
+                    return text.split(/\s+/).slice(0, 7).join(' ').slice(0, 80);
                 }
             }
         }
-        return 'Untitled session';
+        return `课堂记录 · ${date}`;
     }
 
     // End time of an open (ended_at: null) chunk, derived from its last segment's

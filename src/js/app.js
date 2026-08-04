@@ -236,14 +236,19 @@ class App {
             }
             const titleEl = document.getElementById('session-viewer-title');
             const oldTitle = titleEl?.textContent || '';
-            const newTitle = prompt('Rename session:', oldTitle);
-            if (newTitle == null || newTitle === oldTitle) return;
+            const newTitle = await window.macPrompt({
+                title: '重命名这节课',
+                body: '改个自己认得出的名字，比如「金融分析 Day 2」。',
+                value: oldTitle,
+                placeholder: '课程标题',
+            });
+            if (newTitle == null || !newTitle.trim() || newTitle === oldTitle) return;
             try {
-                await invoke('update_session_title', { id: cur.id, title: newTitle });
-                if (titleEl) titleEl.textContent = newTitle;
-                this._showToast('Renamed', 'success');
+                await invoke('update_session_title', { id: cur.id, title: newTitle.trim() });
+                if (titleEl) titleEl.textContent = newTitle.trim();
+                this._showToast('已重命名');
             } catch (err) {
-                this._showToast(`Rename failed: ${err}`, 'error');
+                this._showToast(`重命名失败：${err}`, 'error');
             }
         });
 
@@ -3341,9 +3346,31 @@ class App {
 
             listEl.innerHTML = this._renderGroupedSessions(sessions);
 
+            listEl.querySelectorAll('.session-rename-btn').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    const id = btn.dataset.id;
+                    const oldTitle = btn.dataset.title || '';
+                    const newTitle = await window.macPrompt({
+                        title: '重命名这节课',
+                        body: '改个自己认得出的名字，比如「金融分析 Day 2」。',
+                        value: oldTitle,
+                        placeholder: '课程标题',
+                    });
+                    if (newTitle == null || !newTitle.trim() || newTitle === oldTitle) return;
+                    try {
+                        await invoke('update_session_title', { id, title: newTitle.trim() });
+                        await this._showSessions();
+                        this._showToast('已重命名');
+                    } catch (err) {
+                        this._showToast(`重命名失败：${err}`, 'error');
+                    }
+                });
+            });
+
             listEl.querySelectorAll('.session-item').forEach(item => {
                 item.addEventListener('click', (e) => {
-                    if (e.target.closest('.session-delete-btn')) return;
+                    if (e.target.closest('.session-delete-btn') || e.target.closest('.session-rename-btn')) return;
                     const id = item.dataset.id;
                     const legacy = item.dataset.legacy === '1';
                     this._openSession(id, legacy);
@@ -3418,10 +3445,12 @@ class App {
             : '';
         const segCount = s.segment_count > 0 ? `<span class="session-meta-dim">${s.segment_count} 段</span>` : '';
         const chunks = s.chunk_count > 1 ? `<span class="session-meta-dim">${s.chunk_count} 次续听</span>` : '';
-        const delBtn = `<button class="session-delete-btn" title="Delete" data-id="${this._escAttr(s.id)}">×</button>`;
+        const delBtn = `<button class="session-delete-btn" title="删除" data-id="${this._escAttr(s.id)}">×</button>`;
+        const renameBtn = s.has_legacy_only ? '' : `<button class="session-rename-btn" title="重命名" data-id="${this._escAttr(s.id)}" data-title="${this._escAttr(s.title || '')}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg></button>`;
         return `<div class="session-item" data-id="${this._escAttr(s.id)}" data-legacy="${s.has_legacy_only ? '1' : '0'}">
             <div class="session-item-row1">
                 <span class="session-item-title">${title}</span>
+                ${renameBtn}
                 ${delBtn}
             </div>
             <div class="session-item-row2">

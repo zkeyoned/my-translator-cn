@@ -23,16 +23,27 @@ function els() {
     body: document.getElementById('mac-dialog-body'),
     cancel: document.getElementById('mac-dialog-cancel'),
     confirm: document.getElementById('mac-dialog-confirm'),
+    input: document.getElementById('mac-dialog-input'),
   };
 }
 
+// 输入型对话框：确认时回传输入框内容，取消时回传 null
+let activeInput = null;
+
 function close(result) {
-  const { overlay } = els();
+  const { overlay, input } = els();
+  const asPrompt = activeInput;
   if (overlay) overlay.style.display = 'none';
   document.body.classList.remove('mac-dialog-open');
   const resolve = activeResolve;
   activeResolve = null;
-  if (resolve) resolve(result);
+  activeInput = null;
+  if (!resolve) return;
+  if (asPrompt) {
+    resolve(result ? (input?.value ?? '') : null);
+  } else {
+    resolve(result);
+  }
 }
 
 function onKeydown(event) {
@@ -46,27 +57,55 @@ function onKeydown(event) {
   }
 }
 
-export function macConfirm(options = {}) {
-  const { overlay, icon, title, body, cancel, confirm } = els();
-  if (!overlay) return Promise.resolve(window.confirm(options.title || ''));
+function open(options, asPrompt) {
+  const { overlay, icon, title, body, cancel, confirm, input } = els();
 
   // 上一个对话框还开着时，先把它当作取消关掉，避免 promise 悬空
   if (activeResolve) close(false);
 
   if (options.iconHtml) icon.innerHTML = options.iconHtml;  // 默认保留 index.html 里的线条图标
+  icon.style.display = options.hideIcon ? 'none' : '';
   title.textContent = options.title || '';
   body.textContent = options.body || '';
+  body.style.display = options.body ? '' : 'none';
   cancel.textContent = options.cancelText || '取消';
   confirm.textContent = options.confirmText || '确定';
   confirm.classList.toggle('destructive', Boolean(options.destructive));
 
+  activeInput = asPrompt;
+  if (input) {
+    input.style.display = asPrompt ? '' : 'none';
+    input.value = asPrompt ? (options.value || '') : '';
+    input.placeholder = options.placeholder || '';
+  }
+
   overlay.style.display = 'flex';
   document.body.classList.add('mac-dialog-open');
-  requestAnimationFrame(() => confirm.focus());
+  requestAnimationFrame(() => {
+    if (asPrompt && input) {
+      input.focus();
+      input.select();
+    } else {
+      confirm.focus();
+    }
+  });
 
   return new Promise((resolve) => {
     activeResolve = resolve;
   });
+}
+
+export function macConfirm(options = {}) {
+  const { overlay } = els();
+  if (!overlay) return Promise.resolve(window.confirm(options.title || ''));
+  return open(options, false);
+}
+
+/** 输入型对话框：确认返回输入内容，取消返回 null */
+export function macPrompt(options = {}) {
+  const { overlay } = els();
+  if (!overlay) return Promise.resolve(window.prompt(options.title || '', options.value || ''));
+  return open({ hideIcon: true, confirmText: '保存', ...options }, true);
 }
 
 function bind() {
@@ -88,3 +127,4 @@ if (document.readyState === 'loading') {
 
 // app.js 走的是非模块作用域的调用点，挂到 window 上最省事
 window.macConfirm = macConfirm;
+window.macPrompt = macPrompt;
