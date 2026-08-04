@@ -18,6 +18,7 @@ import { Reader } from './reader.js';
 import { updater } from './updater.js';
 import { sessionStore } from './session-store.js';
 import { QWEN_LANGS } from './qwen-langs.js';
+import { macConfirm, macPrompt } from './mac-dialog.js';
 import {
     initShell, setActivity, getActivity, setLiveBadge, bindMenu, initWindowModes,
     startAutoHideWatch, stopAutoHideWatch, toggleManualCompact, isAutoHideEnabled, setAutoHideEnabled,
@@ -236,7 +237,7 @@ class App {
             }
             const titleEl = document.getElementById('session-viewer-title');
             const oldTitle = titleEl?.textContent || '';
-            const newTitle = await window.macPrompt({
+            const newTitle = await macPrompt({
                 title: '重命名这节课',
                 body: '改个自己认得出的名字，比如「金融分析 Day 2」。',
                 value: oldTitle,
@@ -3274,7 +3275,7 @@ class App {
 
             listEl.querySelectorAll('.trash-purge-btn').forEach((btn) => {
                 btn.addEventListener('click', async () => {
-                    const ok = await window.macConfirm({
+                    const ok = await macConfirm({
                         title: `彻底删除「${btn.dataset.title || '这节课'}」？`,
                         body: '这一步无法撤销，字幕和笔记将永久消失。',
                         confirmText: '永久删除',
@@ -3351,7 +3352,7 @@ class App {
                     e.stopPropagation();
                     const id = btn.dataset.id;
                     const oldTitle = btn.dataset.title || '';
-                    const newTitle = await window.macPrompt({
+                    const newTitle = await macPrompt({
                         title: '重命名这节课',
                         body: '改个自己认得出的名字，比如「金融分析 Day 2」。',
                         value: oldTitle,
@@ -3388,7 +3389,7 @@ class App {
                     }
                     const item = btn.closest('.session-item');
                     const name = item?.querySelector('.session-item-title')?.textContent?.trim();
-                    const ok = await window.macConfirm({
+                    const ok = await macConfirm({
                         title: name ? `删除「${name}」？` : '删除这节课？',
                         body: '将移到回收站，30 天内可以恢复；到期后自动清除。',
                         confirmText: '删除',
@@ -3446,7 +3447,7 @@ class App {
         const segCount = s.segment_count > 0 ? `<span class="session-meta-dim">${s.segment_count} 段</span>` : '';
         const chunks = s.chunk_count > 1 ? `<span class="session-meta-dim">${s.chunk_count} 次续听</span>` : '';
         const delBtn = `<button class="session-delete-btn" title="删除" data-id="${this._escAttr(s.id)}">×</button>`;
-        const renameBtn = s.has_legacy_only ? '' : `<button class="session-rename-btn" title="重命名" data-id="${this._escAttr(s.id)}" data-title="${this._escAttr(s.title || '')}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg></button>`;
+        const renameBtn = s.has_legacy_only ? '' : `<button class="session-rename-btn" title="重命名" aria-label="重命名" data-id="${this._escAttr(s.id)}" data-title="${this._escAttr(s.title || '')}"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg></button>`;
         return `<div class="session-item" data-id="${this._escAttr(s.id)}" data-legacy="${s.has_legacy_only ? '1' : '0'}">
             <div class="session-item-row1">
                 <span class="session-item-title">${title}</span>

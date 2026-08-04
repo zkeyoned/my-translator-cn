@@ -3543,7 +3543,7 @@ label, .setting-label { color: var(--mac-label); }
   background: transparent;
   color: var(--mac-label-3);
   cursor: pointer;
-  opacity: 0;
+  opacity: .52;
   transition: opacity .12s ease, background .12s ease, color .12s ease;
 }
 .session-item:hover .session-rename-btn { opacity: 1; }

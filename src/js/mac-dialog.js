@@ -48,6 +48,8 @@ function close(result) {
 
 function onKeydown(event) {
   if (!activeResolve) return;
+  // 中文输入法选词时也会产生 Enter；此时只确认候选词，不能提交对话框。
+  if (event.isComposing || event.keyCode === 229) return;
   if (event.key === 'Escape') {
     event.preventDefault();
     close(false);
