@@ -120,7 +120,7 @@ function renderBookmarks() {
         ask(`请结合课堂上下文继续解释我标记的重点：\n“${item.text}”`);
         return;
       }
-      const rows = [...document.querySelectorAll('.transcript-row')];
+      const rows = [...document.querySelectorAll('.transcript-row, .sentence-block')];
       const row = rows.find(node => node.textContent.includes(item.text));
       if (row) {
         row.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -161,15 +161,29 @@ document.getElementById('transcript-content')?.addEventListener('mouseup', () =>
     const range = selection.getRangeAt(0);
     const origin = range.commonAncestorContainer.nodeType === Node.TEXT_NODE
       ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer;
+    // Dual view anchors on .transcript-cell rows; sentence view anchors on
+    // .sent-en / .sent-zh inside a .sentence-block. Support both.
     const cell = origin?.closest?.('.transcript-cell');
     const row = cell?.closest('.transcript-row');
-    if (!cell || !row) return;
-    pendingSelection = {
-      text,
-      side: cell.dataset.side || 'chinese',
-      original: row.querySelector('.cell-english .seg-text')?.textContent || '',
-      translation: row.querySelector('.cell-chinese .seg-text')?.textContent || '',
-    };
+    const sentSide = origin?.closest?.('.sent-en, .sent-zh');
+    const sentBlock = sentSide?.closest('.sentence-block');
+    if (cell && row) {
+      pendingSelection = {
+        text,
+        side: cell.dataset.side || 'chinese',
+        original: row.querySelector('.cell-english .seg-text')?.textContent || '',
+        translation: row.querySelector('.cell-chinese .seg-text')?.textContent || '',
+      };
+    } else if (sentSide && sentBlock) {
+      pendingSelection = {
+        text,
+        side: sentSide.classList.contains('sent-en') ? 'english' : 'chinese',
+        original: sentBlock.querySelector('.sent-en')?.textContent || '',
+        translation: sentBlock.querySelector('.sent-zh')?.textContent || '',
+      };
+    } else {
+      return;
+    }
     const rect = range.getBoundingClientRect();
     toolbar.style.left = `${Math.max(10, Math.min(window.innerWidth - 190, rect.left + rect.width / 2 - 80))}px`;
     toolbar.style.top = `${Math.max(48, rect.top - 44)}px`;

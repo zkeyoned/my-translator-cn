@@ -341,27 +341,29 @@
       <!-- Session viewer (shown when a session is selected) -->
       <div id="session-viewer" class="sessions-body" style="display:none">
         <div class="session-viewer-header">
-          <button id="btn-session-back-to-list" class="icon-btn" title="Back to list">
+          <button id="btn-session-back-to-list" class="icon-btn" title="返回列表">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="19" y1="12" x2="5" y2="12" />
               <polyline points="12 19 5 12 12 5" />
             </svg>
           </button>
           <span id="session-viewer-title" class="session-viewer-title-text"></span>
-          <button id="btn-session-edit-title" class="icon-btn small" title="Rename session">
+          <button id="btn-session-edit-title" class="icon-btn small" title="重命名">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
               <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
             </svg>
           </button>
-          <button id="btn-session-export-srt" class="btn-secondary small" title="Export as .srt">.srt</button>
-          <button id="btn-session-export-txt" class="btn-secondary small" title="Export as .txt">.txt</button>
-          <button id="btn-session-copy" class="session-copy-btn" title="Copy content">
+          <button id="btn-session-export-pdf" class="btn-secondary small" title="导出 PDF 到本地">PDF</button>
+          <button id="btn-session-export-srt" class="btn-secondary small" title="导出字幕文件 .srt">.srt</button>
+          <button id="btn-session-export-txt" class="btn-secondary small" title="导出纯文本 .txt">.txt</button>
+          <button id="btn-session-sync-feishu" class="btn-secondary small" title="同步到飞书「上课备份」知识库">同步飞书</button>
+          <button id="btn-session-copy" class="session-copy-btn" title="拷贝内容">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
               <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
             </svg>
-            Copy
+            拷贝
           </button>
         </div>
         <div id="session-viewer-content" class="session-content-scroll"></div>

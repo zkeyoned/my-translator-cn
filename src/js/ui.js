@@ -16,7 +16,10 @@ export class TranscriptUI {
         this.contentEl = null;
         this.maxChars = 1200;
         this.fontSize = 16;
-        this.viewMode = 'dual'; // classroom default: Chinese ↔ English comparison
+        // classroom default: sentence view — full EN sentence with its ZH
+        // translation stacked below, reading flows vertically (2026-08-10,
+        // Key: 碎句左右对照看着费劲，要整句上下对照)
+        this.viewMode = 'sentence';
         this.highlights = [];
 
         // Segments: each has { original, translation, status, speaker, language, confidence }
@@ -40,6 +43,7 @@ export class TranscriptUI {
         // the whole transcript DOM on every token caused hover flicker, lost text
         // selections and forced readers back to the bottom.
         this._dualSignature = '';
+        this._sentSignature = '';
         this._contentVersion = 0;
         this._followTail = true;
         this._scrollTrackingBound = false;
@@ -51,12 +55,13 @@ export class TranscriptUI {
 
     set provider(value) {
         this._provider = value;
-        // Qwen Live Flash has no source channel — strip the dual-view CSS class
-        // so the overlay reverts to single-column layout even if viewMode='dual'.
+        // Qwen Live Flash has no source channel — strip the dual/sentence CSS
+        // class so the overlay reverts to single-column layout even if the
+        // user picked a comparison view.
         const overlay = document.getElementById('overlay-view');
         if (overlay) {
-            const wantsDual = this.viewMode === 'dual' && value !== 'qwen';
-            overlay.classList.toggle('dual-view', wantsDual);
+            overlay.classList.toggle('dual-view', this.viewMode === 'dual' && value !== 'qwen');
+            overlay.classList.toggle('sentence-view', this.viewMode === 'sentence' && value !== 'qwen');
         }
     }
 
@@ -67,7 +72,8 @@ export class TranscriptUI {
         // Classroom dual view is a durable notebook, not a five-line subtitle
         // overlay. Keep the full class available for scrolling and highlighting.
         if (maxLines !== undefined) {
-            this.maxChars = this.viewMode === 'dual' ? Math.max(maxLines * 160, 500000) : maxLines * 160;
+            const durable = this.viewMode === 'dual' || this.viewMode === 'sentence';
+            this.maxChars = durable ? Math.max(maxLines * 160, 500000) : maxLines * 160;
         }
         if (fontSize !== undefined) {
             this.fontSize = fontSize;
@@ -79,12 +85,16 @@ export class TranscriptUI {
         }
         if (viewMode !== undefined) {
             this.viewMode = viewMode;
-            if (viewMode === 'dual') this.maxChars = Math.max(this.maxChars, 500000);
+            if (viewMode === 'dual' || viewMode === 'sentence') this.maxChars = Math.max(this.maxChars, 500000);
             const overlay = document.getElementById('overlay-view');
             if (overlay) {
-                const wantsDual = viewMode === 'dual' && this._provider !== 'qwen';
-                overlay.classList.toggle('dual-view', wantsDual);
+                overlay.classList.toggle('dual-view', viewMode === 'dual' && this._provider !== 'qwen');
+                overlay.classList.toggle('sentence-view', viewMode === 'sentence' && this._provider !== 'qwen');
             }
+            // Force scaffold rebuild — each view owns a different DOM skeleton.
+            if (this.contentEl) { this.contentEl.innerHTML = ''; }
+            this._dualSignature = '';
+            this._sentSignature = '';
             this._render();
         }
     }
@@ -222,6 +232,7 @@ export class TranscriptUI {
         this.lastConfidence = null;
         this.contentEl = null;
         this._dualSignature = '';
+        this._sentSignature = '';
         this._contentVersion = 0;
         this._followTail = true;
     }
@@ -390,6 +401,7 @@ export class TranscriptUI {
         this.lastConfidence = null;
         this.contentEl = null;
         this._dualSignature = '';
+        this._sentSignature = '';
         this._contentVersion++;
     }
 
@@ -434,13 +446,121 @@ export class TranscriptUI {
         this._trimSegments();
 
         // Qwen Live Flash is translation-only (no source transcript channel),
-        // so force single-panel even when the user picked dual view — otherwise
-        // the source panel sits empty / shows dim provisional noise.
-        if (this.viewMode === 'dual' && this.provider !== 'qwen') {
+        // so force single-panel even when the user picked a comparison view —
+        // otherwise the source side sits empty / shows dim provisional noise.
+        if (this.provider === 'qwen') {
+            this._renderSingle();
+        } else if (this.viewMode === 'sentence') {
+            this._renderSentence();
+        } else if (this.viewMode === 'dual') {
             this._renderDual();
         } else {
             this._renderSingle();
         }
+    }
+
+    // ─── Sentence view ─────────────────────────────────────
+    // Whole-sentence EN↔ZH pairs stacked vertically. ASR finalizes small
+    // chunks; units merge consecutive segments until terminal punctuation so
+    // the reader always sees complete sentences. Finalized blocks are only
+    // re-rendered when a segment/highlight actually changes — per-token
+    // recognition traffic touches nothing but the live block at the bottom.
+
+    _buildSentenceUnits() {
+        const SENT_END = /[.?!。？！…]["'”’)\]]*\s*$/;
+        const units = [];
+        let cur = null;
+        for (const seg of this.segments) {
+            if (!seg.original && !seg.translation) continue;
+            if (cur && seg.speaker && cur.speaker && seg.speaker !== cur.speaker) {
+                units.push(cur);
+                cur = null;
+            }
+            if (!cur) cur = { en: '', zh: '', speaker: seg.speaker || null };
+            if (seg.speaker && !cur.speaker) cur.speaker = seg.speaker;
+            if (seg.original) cur.en = cur.en ? `${cur.en} ${seg.original}` : seg.original;
+            if (seg.translation) cur.zh += seg.translation;
+            if (seg.original && SENT_END.test(seg.original)) {
+                units.push(cur);
+                cur = null;
+            }
+        }
+        return { units, open: cur };
+    }
+
+    _sentenceBlockHtml(u, showSpeaker) {
+        const speaker = showSpeaker && u.speaker
+            ? `<div class="speaker-label">Speaker ${this._esc(String(u.speaker))}</div>` : '';
+        const zh = u.zh
+            ? this._decorate(u.zh, 'chinese')
+            : '<span class="pending">等待翻译…</span>';
+        return `
+          <div class="sentence-block">
+            ${speaker}
+            <div class="sent-en">${this._wrapWords(u.en)}</div>
+            <div class="sent-zh">${zh}</div>
+          </div>`;
+    }
+
+    _renderSentence() {
+        this._bindScrollTracking(this.container);
+        const { units, open } = this._buildSentenceUnits();
+
+        if (!this.contentEl.querySelector('.sentence-final')) {
+            this.contentEl.innerHTML = `
+              <div class="sentence-flow">
+                <div class="sentence-final"></div>
+                <div class="sentence-live"></div>
+              </div>`;
+            this._sentSignature = '';
+        }
+        const finalEl = this.contentEl.querySelector('.sentence-final');
+        const liveEl = this.contentEl.querySelector('.sentence-live');
+
+        const signature = String(this._contentVersion);
+        if (signature !== this._sentSignature) {
+            let lastSpeaker = null;
+            finalEl.innerHTML = units.map(u => {
+                const show = u.speaker && u.speaker !== lastSpeaker;
+                if (u.speaker) lastSpeaker = u.speaker;
+                return this._sentenceBlockHtml(u, show);
+            }).join('');
+            this._sentSignature = signature;
+        }
+
+        // Live block: the still-open sentence plus in-flight recognition.
+        // Soniox streams source ASR in provisionalText; OpenAI splits source
+        // (sourceProvisionalText) and target (provisionalText) streams.
+        const provEn = this.sourceProvisionalText || this.provisionalText;
+        const provZh = this.sourceProvisionalText ? this.provisionalText : '';
+        let liveHtml = '';
+        if (open || provEn || provZh) {
+            const en = [open ? open.en : '', provEn].filter(Boolean).join(' ');
+            const zh = `${open ? open.zh : ''}${provZh}`;
+            liveHtml = `
+              <div class="sentence-block live">
+                <div class="sent-en">${this._wrapWords(en)}<span class="live-cursor"></span></div>
+                <div class="sent-zh">${zh ? this._esc(zh) : '<span class="pending">正在翻译…</span>'}</div>
+              </div>`;
+        }
+        liveEl.innerHTML = liveHtml;
+
+        if (this._followTail) this.container.scrollTop = this.container.scrollHeight;
+    }
+
+    /**
+     * Wrap English word tokens in clickable spans for tap-to-lookup.
+     * Punctuation stays outside the lookup key; non-latin tokens pass through.
+     */
+    _wrapWords(text) {
+        const raw = String(text || '');
+        if (!raw) return '';
+        return raw.split(/(\s+)/).map(tok => {
+            if (!tok.trim()) return tok;
+            const core = tok.replace(/^[^A-Za-z0-9']+|[^A-Za-z0-9']+$/g, '');
+            if (!core || !/[A-Za-z]/.test(core)) return this._esc(tok);
+            return `<span class="w" data-word="${this._esc(core.toLowerCase())}">${this._esc(tok)}</span>`;
+        }).join('');
     }
 
     _renderSingle() {

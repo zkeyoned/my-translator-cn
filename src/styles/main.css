@@ -3551,3 +3551,75 @@ label, .setting-label { color: var(--mac-label); }
 .session-item-row1 { display: flex; align-items: center; gap: 4px; }
 .session-item-row1 .session-item-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-rename-btn + .session-delete-btn { margin-left: 0; }
+
+/* ═══════════════════════════════════════════════════════════
+   整句对照视图 + 点词释义（2026-08-10，Vesper）
+   需求（Key）：①听译以完整句子为单位，整句英文与整句中文上下对照
+   ②阅读/切换沿纵向进行，弃用左右两栏 ③点英文单词弹出中文释义
+   ④完成句区域不随识别 token 重绘（防闪）。
+   回滚：删除本段 + git revert 对应提交（ui.js/word-lookup.js/app.js）。
+   ═══════════════════════════════════════════════════════════ */
+
+.sentence-view #transcript-content { display: block; height: 100%; }
+.sentence-view .transcript-flow { display: block; height: auto; min-height: 0; padding: 0; }
+.sentence-view .seg-block { display: none; }
+
+.sentence-flow { padding: 2px 0 28px; }
+
+.sentence-block {
+  padding: 13px 22px 15px;
+  border-bottom: 1px solid var(--mac-hairline-soft, rgba(0, 0, 0, 0.06));
+  transition: background .15s ease;
+}
+.sentence-block:hover { background: rgba(0, 0, 0, 0.022); }
+.sentence-block .speaker-label { margin-bottom: 5px; color: #b26b00; font-size: 10px; font-weight: 700; }
+.sentence-block.flash { animation: bookmarkFlash 1.2s ease; }
+
+.sent-en {
+  color: var(--mac-label, #1d1d1f);
+  font-size: var(--transcript-font-size, 16px);
+  line-height: 1.62;
+  user-select: text;
+}
+.sent-zh {
+  margin-top: 6px;
+  color: rgba(60, 60, 67, 0.78);
+  font-size: calc(var(--transcript-font-size, 16px) * 0.95);
+  line-height: 1.65;
+  user-select: text;
+}
+.sent-zh .pending, .sentence-block.live .pending { color: var(--mac-label-3, rgba(60,60,67,.4)); }
+.sent-zh mark {
+  color: inherit;
+  background: linear-gradient(transparent 36%, rgba(255, 199, 74, 0.42) 36%, rgba(255, 199, 74, 0.42) 92%, transparent 92%);
+  border-radius: 2px;
+}
+
+/* 可点单词：默认无痕，悬停浅底提示可点 */
+.sent-en .w { border-radius: 3px; cursor: pointer; transition: background .12s ease; }
+.sent-en .w:hover { background: var(--accent-glow, rgba(62, 155, 112, 0.16)); }
+
+/* 进行中的句子：只有这一块会随识别实时变化 */
+.sentence-block.live .sent-en { color: var(--mac-label-2, rgba(60,60,67,.6)); }
+.sentence-block.live .live-cursor {
+  display: inline-block; width: 2px; height: 1em;
+  margin-left: 3px; vertical-align: -2px;
+  background: var(--accent, #3E9B70);
+  animation: vesperPulse 1.1s ease-in-out infinite;
+}
+
+/* 点词释义弹窗：独立于字幕 DOM，出现/消失不触发字幕重绘 */
+.word-popover {
+  position: fixed; z-index: 9999;
+  max-width: 280px; padding: 7px 12px;
+  background: rgba(30, 32, 36, 0.95);
+  color: #f5f6f8;
+  border-radius: 9px;
+  font-size: 13px; line-height: 1.5;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+  opacity: 0; transform: translateY(-4px);
+  pointer-events: none;
+  transition: opacity .12s ease, transform .12s ease;
+}
+.word-popover.show { opacity: 1; transform: none; pointer-events: auto; }
+.word-popover .wp-word { font-weight: 700; margin-right: 9px; color: var(--accent-hover, #4FB584); }

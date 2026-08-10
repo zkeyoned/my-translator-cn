@@ -18,6 +18,7 @@ import { Reader } from './reader.js';
 import { updater } from './updater.js';
 import { sessionStore } from './session-store.js';
 import { QWEN_LANGS } from './qwen-langs.js';
+import { initWordLookup } from './word-lookup.js';
 import { macConfirm, macPrompt } from './mac-dialog.js';
 import {
     initShell, setActivity, getActivity, setLiveBadge, bindMenu, initWindowModes,
@@ -63,7 +64,8 @@ class App {
         // Init transcript UI
         const transcriptContainer = document.getElementById('transcript-content');
         this.transcriptUI = new TranscriptUI(transcriptContainer);
-        this.transcriptUI.configure({ viewMode: 'dual' });
+        this.transcriptUI.configure({ viewMode: 'sentence' });
+        initWordLookup(transcriptContainer);
 
         // Init session store — one session file lives across many Start/Pause
         // cycles; it autosaves while recording and finalizes on Stop or app close.
@@ -254,6 +256,44 @@ class App {
         });
 
         // Export session
+        // PDF 导出与飞书同步：后端早就有命令，之前只是没有入口按钮（Key 找不到导出）
+        document.getElementById('btn-session-export-pdf')?.addEventListener('click', async () => {
+            const cur = this._currentViewedSession;
+            if (!cur || cur.isLegacy) {
+                this._showToast('旧格式会话无法导出 PDF', 'error');
+                return;
+            }
+            this._showToast('正在生成 PDF…');
+            try {
+                const path = await invoke('export_session_pdf', { id: cur.id });
+                this._showToast(`PDF 已保存到 ${path}`);
+            } catch (err) {
+                this._showToast(`PDF 导出失败：${err}`, 'error');
+            }
+        });
+
+        document.getElementById('btn-session-sync-feishu')?.addEventListener('click', async () => {
+            const cur = this._currentViewedSession;
+            if (!cur || cur.isLegacy) {
+                this._showToast('旧格式会话无法同步', 'error');
+                return;
+            }
+            this._showToast('正在同步到飞书…');
+            try {
+                const data = await invoke('read_session', { id: cur.id });
+                const meta = data.json || {};
+                const result = await invoke('sync_classroom_to_feishu', {
+                    title: meta.title || '牛津课堂记录',
+                    markdown: data.md || '',
+                    school: meta.school || '',
+                    course: meta.course || '',
+                });
+                this._showToast(result?.url ? '已同步到飞书「上课备份」' : '已同步到飞书');
+            } catch (err) {
+                this._showToast(`同步失败：${err}`, 'error');
+            }
+        });
+
         document.getElementById('btn-session-export-srt')?.addEventListener('click', () => this._exportCurrentSession('srt'));
         document.getElementById('btn-session-export-txt')?.addEventListener('click', () => this._exportCurrentSession('txt'));
 
@@ -3215,11 +3255,13 @@ class App {
     }
 
     _toggleViewMode() {
-        const isDual = this.transcriptUI.viewMode === 'dual';
-        const newMode = isDual ? 'single' : 'dual';
+        // sentence (integral EN↔ZH pairs) ↔ single (translation only).
+        // The old two-column dual view is retired from the cycle (2026-08-10,
+        // Key: 左右对照看着费劲) but stays in ui.js for rollback.
+        const newMode = this.transcriptUI.viewMode === 'single' ? 'sentence' : 'single';
         this.transcriptUI.configure({ viewMode: newMode });
         const btn = document.getElementById('btn-view-mode');
-        if (btn) btn.classList.toggle('active', newMode === 'dual');
+        if (btn) btn.classList.toggle('active', newMode === 'sentence');
     }
 
     _adjustFontSize(delta) {
@@ -3715,4 +3757,6 @@ class App {
 document.addEventListener('DOMContentLoaded', () => {
     const app = new App();
     app.init();
+    // Exposed for dev-tools driven testing (mock mode drives the UI from console)
+    window.app = app;
 });
