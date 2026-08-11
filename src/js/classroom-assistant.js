@@ -306,7 +306,15 @@ document.addEventListener('classroom-sync-status', event => {
   }
   if (detail.status !== 'working') finishButton.disabled = false;
 });
-document.addEventListener('classroom-session-reset', () => renderBookmarks());
+document.addEventListener('classroom-session-reset', () => {
+  renderBookmarks();
+  // 新开一场：上一场的聊天气泡与主动提醒计数一并清零，否则看起来仍在接上文
+  messages.innerHTML = '';
+  lastAutoSummaryAt = Date.now();
+  lastAutoSummaryCount = 0;
+  lastPhotoHintAt = 0;
+  lastTeacherQuestionAt = 0;
+});
 document.addEventListener('classroom-session-resumed', () => {
   resumeButton.hidden = true;
   resumeButton.dataset.sessionId = '';

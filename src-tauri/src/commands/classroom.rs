@@ -9,6 +9,16 @@ use wait_timeout::ChildExt;
 const CODEX: &str = "/Users/kongke/Desktop/ChatGPT.app/Contents/Resources/codex";
 const KIMI: &str = "/Users/kongke/.local/bin/kimi";
 const LARK: &str = "/opt/homebrew/bin/lark-cli";
+// lark-cli 是 npm 装的 node shim（#!/usr/bin/env node）；从 Dock 启动的 GUI
+// 进程 PATH 里没有 /opt/homebrew/bin，env 找不到 node 会报
+// "env: node: No such file or directory"，必须显式补 PATH。
+const LARK_PATH: &str = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin";
+
+fn lark_cmd() -> Command {
+    let mut c = Command::new(LARK);
+    c.env("PATH", LARK_PATH);
+    c
+}
 const CLASSROOM_SPACE: &str = "7669805366422555858";
 const OXFORD_FINANCE_PARENT: &str = "D33JwYLJ7ilXInkL76Cc0HPXn8d";
 const OXFORD_GENERAL_PARENT: &str = "VHozwRRaAi3tlHkVtcecGrDynfe";
@@ -228,20 +238,20 @@ pub async fn sync_classroom_to_feishu(
         fs::create_dir_all(&dir).map_err(|e| format!("建立同步目录失败: {e}"))?;
         let filename = format!("{}.md", if safe_title.trim().is_empty() { "牛津课堂记录" } else { safe_title.trim() });
         fs::write(dir.join(&filename), markdown).map_err(|e| format!("写入同步文件失败: {e}"))?;
-        let imported = Command::new(LARK).current_dir(&dir)
+        let imported = lark_cmd().current_dir(&dir)
             .args(["drive", "+import", "--file"]).arg(format!("./{filename}"))
             .args(["--type", "docx", "--as", "user", "--profile", "codex-desktop", "--format", "json"])
             .output().map_err(|e| format!("启动飞书导入失败: {e}"))?;
         let import_json = json_from_output(if imported.stdout.is_empty() { &imported.stderr } else { &imported.stdout })?;
         if import_json.get("ok").and_then(Value::as_bool) != Some(true) { return Err(format!("飞书导入失败: {import_json}")); }
         let token = import_json.pointer("/data/token").and_then(Value::as_str).ok_or("飞书导入成功但没有 token")?;
-        let moved = Command::new(LARK)
+        let moved = lark_cmd()
             .args(["wiki", "+move", "--obj-token", token, "--obj-type", "docx", "--target-space-id", CLASSROOM_SPACE, "--target-parent-token", parent_token, "--as", "user", "--profile", "codex-desktop", "--format", "json"])
             .output().map_err(|e| format!("启动飞书归档失败: {e}"))?;
         let move_json = json_from_output(if moved.stdout.is_empty() { &moved.stderr } else { &moved.stdout })?;
         if move_json.get("ok").and_then(Value::as_bool) != Some(true) { return Err(format!("飞书移动失败，文档仍在云盘: {move_json}")); }
         let node = move_json.pointer("/data/node_token").and_then(Value::as_str).ok_or("飞书移动成功但没有 node_token")?;
-        let fetched = Command::new(LARK)
+        let fetched = lark_cmd()
             .args(["docs", "+fetch", "--doc", node, "--doc-format", "markdown", "--as", "user", "--profile", "codex-desktop", "--format", "json"])
             .output();
         let verified = fetched.ok().and_then(|out| {

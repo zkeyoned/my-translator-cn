@@ -360,6 +360,22 @@ class App {
             }
         });
 
+        // 新开一场 — 保存当前会话，字幕与助教全部清空，从零开始
+        document.getElementById('btn-new-session')?.addEventListener('click', async () => {
+            if (this.isStarting) return;
+            const hadContent = !sessionStore.isEmpty();
+            const ok = await this.stopSession();
+            if (ok === false) return; // 保存失败要保留现场，不清屏
+            this.transcriptUI?.clear();
+            this.transcriptUI?.showPlaceholder();
+            this.transcriptUI?.clearHighlights?.();
+            document.dispatchEvent(new CustomEvent('classroom-session-reset'));
+            if (hadContent) this._showToast('上一场已保存 ✅ 现在是全新的一场', 'success');
+            this._updateSessionChip();
+        });
+        document.addEventListener('classroom-context-updated', () => this._updateSessionChip());
+        this._updateSessionChip();
+
         // Pause button — stop capture + persist, but keep the same session file.
         // Only reachable while running (disabled otherwise); next Start appends a
         // new chunk to the same file rather than starting a fresh one.
@@ -2368,6 +2384,7 @@ class App {
             sourceLang: this.sessionSourceLang,
             targetLang: this.sessionTargetLang,
         });
+        this._updateSessionChip();
 
         // Clear transcript only if nothing is showing
         if (!this.transcriptUI.hasContent()) {
@@ -2933,6 +2950,7 @@ class App {
         // Transcript stays on screen — clearSession is no longer called here
         // so user can review & continue in next chunk.
         sessionStore.endChunk();
+        this._updateSessionChip();
         const result = await sessionStore.persist();
         if (result === 'saved') {
             const n = sessionStore.totalSegmentCount();
@@ -2959,7 +2977,7 @@ class App {
             if (result === 'failed') {
                 // Keep the in-memory session intact so the user can retry Stop.
                 this._showToast('Save failed — session kept in memory', 'error');
-                return;
+                return false;
             }
             this._showToast('Session saved — next start creates a new one', 'success');
         }
@@ -2976,6 +2994,26 @@ class App {
             targetLang: settings.target_language || 'vi',
             ...context,
         });
+        this._updateSessionChip();
+        return true;
+    }
+
+    // 会话状态条：把「续接 or 新开」变成肉眼可见的状态
+    _updateSessionChip() {
+        const el = document.getElementById('session-chip-text');
+        if (!el) return;
+        const n = sessionStore.totalSegmentCount();
+        if (n === 0) {
+            el.textContent = '新的一场 · 尚未录制';
+            return;
+        }
+        const startedIso = sessionStore.chunks[0]?.started_at
+            || sessionStore.currentChunk?.started_at
+            || sessionStore.createdAt;
+        const started = new Date(startedIso);
+        const p = x => String(x).padStart(2, '0');
+        const state = this.isRunning ? '录制中' : '已暂停 · 再开始会续接本场';
+        el.textContent = `本场 ${p(started.getHours())}:${p(started.getMinutes())} 开始 · ${n} 段 · ${state}`;
     }
 
     async _finishClassroomAndSync() {
@@ -3027,6 +3065,7 @@ class App {
                 this.transcriptUI?.clearHighlights();
                 document.dispatchEvent(new CustomEvent('classroom-session-reset'));
                 this.sessionStartTime = null;
+                this._updateSessionChip();
                 setActivity('library');
                 await this._showSessions();
                 await this._openSession(completedSessionId, false);

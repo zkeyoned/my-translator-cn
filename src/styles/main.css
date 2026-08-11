@@ -349,6 +349,34 @@ body.platform-macos .settings-header { padding-left: 78px; }
   display: flex;
 }
 
+/* Session chip — 当前会话状态 + 新开一场 */
+.session-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px 3px 10px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.1));
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--text-secondary, #666);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.session-chip #btn-new-session {
+  border: none;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  cursor: pointer;
+  background: var(--accent, #2e6e5a);
+  color: #fff;
+}
+
+.session-chip #btn-new-session:hover {
+  filter: brightness(1.1);
+}
+
 /* Status Area */
 .status-area {
   display: flex;
