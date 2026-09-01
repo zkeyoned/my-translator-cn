@@ -1,3 +1,13 @@
+> ## 🀄 关于这个中文改造版（zkeyoned/my-translator-cn）
+>
+> 本仓库基于 [phuc-nt/my-translator](https://github.com/phuc-nt/my-translator)（MIT License）改造，感谢原作者。在原版实时语音翻译之上，为**课堂场景**追加了：
+> - 字幕区整句对照视图 + 点词释义（防闪重绘）
+> - 课堂归档体系：按「课程·日期」自动命名、列表内重命名、回收站、上课备份
+> - 界面原生化：SF Symbols 线条图标、macOS 原生确认框
+> - 会话状态条与「新开一场」
+>
+> ⚠️ `src-tauri/src/commands/classroom.rs` 的「课堂助教」模块依赖作者本人的私有环境（飞书知识库等），在你的机器上会自动不可用——**不影响翻译主功能**。API Key 配置方法见 [中文使用说明](中文使用说明.md)。
+
 <p align="center">
   <img src="banner.png?v=2" alt="My Translator — Real-time Speech Translation">
 </p>
