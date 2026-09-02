@@ -7,6 +7,16 @@
 > - 会话状态条与「新开一场」
 >
 > ⚠️ `src-tauri/src/commands/classroom.rs` 的「课堂助教」模块依赖作者本人的私有环境（飞书知识库等），在你的机器上会自动不可用——**不影响翻译主功能**。API Key 配置方法见 [中文使用说明](中文使用说明.md)。
+>
+> ### ⬇️ 下载安装包（中文改造版）
+>
+> **[👉 点这里下载 MyTranslator_0.9.1_aarch64.dmg（17 MB）](https://github.com/zkeyoned/my-translator-cn/releases/latest)**
+>
+> - 目前只出了 **Mac Apple Silicon（M 系列芯片）** 的包；Intel Mac 和 Windows 请自行编译，或用[原作者的发布页](https://github.com/phuc-nt/my-translator/releases/latest)
+> - 应用未做公证，首次打开会提示「无法验证开发者」：**右键点图标 → 打开 → 再点「打开」**即可，只需一次
+> - 需要自备 API Key（Soniox 语音识别 + OpenAI/Qwen 翻译），配置方法见 [中文使用说明](中文使用说明.md)
+>
+> ⚠️ 下面英文原文里的下载表格是**原作者仓库**的，别照那个点。
 
 <p align="center">
   <img src="banner.png?v=2" alt="My Translator — Real-time Speech Translation">
