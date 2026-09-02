@@ -10,11 +10,20 @@
 >
 > ### ⬇️ 下载安装包（中文改造版）
 >
-> **[👉 点这里下载 MyTranslator_0.9.1_aarch64.dmg（17 MB）](https://github.com/zkeyoned/my-translator-cn/releases/latest)**
+> **[👉 到发布页下载](https://github.com/zkeyoned/my-translator-cn/releases/latest)**，按你的电脑选一个：
 >
-> - 目前只出了 **Mac Apple Silicon（M 系列芯片）** 的包；Intel Mac 和 Windows 请自行编译，或用[原作者的发布页](https://github.com/phuc-nt/my-translator/releases/latest)
-> - 应用未做公证，首次打开会提示「无法验证开发者」：**右键点图标 → 打开 → 再点「打开」**即可，只需一次
-> - 需要自备 API Key（Soniox 语音识别 + OpenAI/Qwen 翻译），配置方法见 [中文使用说明](中文使用说明.md)
+> | 你的电脑 | 下载哪个 | 大小 |
+> |---|---|---|
+> | **Mac**（M1/M2/M3/M4 芯片） | `MyTranslator_0.9.1_aarch64.dmg` | 17 MB |
+> | **Windows 10/11** | `MyTranslator_0.9.1_x64-setup.exe` | 8 MB |
+> | Windows（企业批量部署用） | `MyTranslator_0.9.1_x64_en-US.msi` | 12 MB |
+>
+> **首次打开会被系统拦住，这是正常的**（没买开发者签名证书）：
+> - **Mac**：右键点图标 → 打开 → 再点一次「打开」，只需一次
+> - **Windows**：蓝色窗口「Windows 已保护你的电脑」→ 点「更多信息」→「仍要运行」
+>
+> 装完需要自备 API Key（Soniox 语音识别 + OpenAI/Qwen 翻译），配置方法见 [中文使用说明](中文使用说明.md)。
+> Intel 芯片的老款 Mac 暂时没出包，需要的话开 issue。
 >
 > ⚠️ 下面英文原文里的下载表格是**原作者仓库**的，别照那个点。
 
