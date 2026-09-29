@@ -12,6 +12,8 @@ use commands::qwen_realtime::QwenState;
 use settings::{Settings, SettingsState};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use tauri::Manager;
+use commands::recording::RecordingState;
 
 // Set once the frontend has flushed the session (or the exit deadline elapsed),
 // so the ExitRequested handler stops preventing exit and the app can quit.
@@ -56,6 +58,7 @@ fn is_apple_silicon_hardware() -> bool {
 // the process; the flag keeps a subsequent ExitRequested from being prevented.
 #[tauri::command]
 fn exit_app(app: tauri::AppHandle) {
+    let _ = commands::recording::finish(&app.state::<AudioState>(), &app.state::<RecordingState>());
     EXIT_ALLOWED.store(true, Ordering::SeqCst);
     app.exit(0);
 }
@@ -92,13 +95,19 @@ pub fn run() {
             microphone: Mutex::new(MicCapture::new()),
             active_receiver: Mutex::new(None),
         })
+        .manage(RecordingState::default())
         .manage(LocalPipelineState {
             process: Mutex::new(None),
         })
         .manage(LocalTtsState::default())
         .manage(OpenAiState::default())
         .manage(QwenState::default())
+        .manage(commands::soniox_socket::SonioxSocketState::default())
         .invoke_handler(tauri::generate_handler![
+            commands::speech_diagnostics::speech_diagnostic,
+            commands::soniox_socket::soniox_socket_open,
+            commands::soniox_socket::soniox_socket_send,
+            commands::soniox_socket::soniox_socket_close,
             commands::settings::get_settings,
             commands::settings::save_settings,
             commands::audio::start_capture,
@@ -145,6 +154,12 @@ pub fn run() {
             commands::qwen_realtime::qwen_realtime_stop,
             commands::classroom::ask_classroom_assistant,
             commands::classroom::sync_classroom_to_feishu,
+            commands::recording::start_recording,
+            commands::recording::stop_recording,
+            commands::recording::pause_recording,
+            commands::recording::recording_status,
+            commands::recording::list_recordings,
+            commands::recording::open_recording,
             get_platform_info,
             exit_app,
         ])
@@ -164,8 +179,9 @@ pub fn run() {
                     }
                     let handle = app_handle.clone();
                     std::thread::spawn(move || {
-                        std::thread::sleep(std::time::Duration::from_secs(3));
+                        std::thread::sleep(std::time::Duration::from_secs(8));
                         EXIT_ALLOWED.store(true, Ordering::SeqCst);
+                        let _ = commands::recording::finish(&handle.state::<AudioState>(), &handle.state::<RecordingState>());
                         handle.exit(0);
                     });
                 }

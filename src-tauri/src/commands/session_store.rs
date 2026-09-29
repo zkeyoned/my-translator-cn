@@ -520,6 +520,10 @@ pub fn update_session_title(app: AppHandle, id: String, title: String) -> Result
     Ok(())
 }
 
+fn export_segment_text(segment: &Segment) -> &str {
+    if segment.tgt.trim().is_empty() { &segment.src } else { &segment.tgt }
+}
+
 #[tauri::command]
 pub fn export_session_srt(app: AppHandle, id: String) -> Result<String, String> {
     validate_id(&id)?;
@@ -543,7 +547,7 @@ pub fn export_session_srt(app: AppHandle, id: String) -> Result<String, String> 
         };
         out.push_str(&format!(
             "{}\n{},000 --> {},000\n{}\n\n",
-            idx, start, end, seg.tgt
+            idx, start, end, export_segment_text(seg)
         ));
         idx += 1;
     }
@@ -562,7 +566,7 @@ pub fn export_session_txt(app: AppHandle, id: String) -> Result<String, String> 
         .chunks
         .iter()
         .flat_map(|c| c.segments.iter())
-        .map(|s| s.tgt.clone())
+        .map(|s| export_segment_text(s).to_owned())
         .collect();
     Ok(lines.join("\n"))
 }
@@ -628,7 +632,11 @@ fn classroom_pdf_text(data: &SessionData) -> String {
     out.push_str(&format!("课程：{}\n", data.course));
     out.push_str(&format!("标题：{}\n", data.title));
     out.push_str(&format!("时间：{}\n", data.created_at));
-    out.push_str(&format!("语言：{} -> {}\n\n", data.source_lang, data.target_lang));
+    if data.target_lang.is_empty() {
+        out.push_str("语言：原文转录（不翻译）\n\n");
+    } else {
+        out.push_str(&format!("语言：{} -> {}\n\n", data.source_lang, data.target_lang));
+    }
     if !data.summary.trim().is_empty() {
         out.push_str("课后总结\n----------------------------------------\n");
         out.push_str(data.summary.trim());
@@ -653,10 +661,10 @@ fn classroom_pdf_text(data: &SessionData) -> String {
             out.push_str(&format!("Q [{}] {}\nA: {}\n\n", item.ts, item.question, item.answer));
         }
     }
-    out.push_str("双语课堂记录\n----------------------------------------\n");
+    out.push_str(if data.engine == "soniox-transcription" { "原文转录\n----------------------------------------\n" } else { "双语课堂记录\n----------------------------------------\n" });
     for seg in data.chunks.iter().flat_map(|chunk| chunk.segments.iter()) {
         if !seg.src.trim().is_empty() {
-            out.push_str(&format!("[{}] EN: {}\n", seg.ts, seg.src.trim()));
+            out.push_str(&format!("[{}] {}{}\n", seg.ts, if data.engine == "soniox-transcription" { "" } else { "EN: " }, seg.src.trim()));
         }
         if !seg.tgt.trim().is_empty() {
             out.push_str(&format!("          ZH: {}\n", seg.tgt.trim()));
@@ -783,6 +791,18 @@ mod tests {
             summary: "全球化并非直线发展。".into(),
             highlights: vec![],
         }
+    }
+
+    #[test]
+    fn source_only_exports_preserve_original_language() {
+        let mut data = sample_data("asr-test");
+        data.engine = "soniox-transcription".into();
+        let seg = &mut data.chunks[0].segments[0];
+        seg.tgt.clear();
+        assert_eq!(export_segment_text(seg), "Globalisation moves in waves.");
+        seg.src = "中文原话也应保留".into();
+        assert_eq!(export_segment_text(seg), "中文原话也应保留");
+        assert!(classroom_pdf_text(&data).contains("原文转录"));
     }
 
     #[test]

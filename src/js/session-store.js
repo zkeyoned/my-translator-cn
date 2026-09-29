@@ -397,7 +397,7 @@ export class SessionStore {
         const lines = [];
         const title = this.title || this._autoTitle();
         const dur = this._formatDuration(this._totalDurationSec());
-        const langPair = (this.sourceLang || '?') + ' → ' + (this.targetLang || '?');
+        const langPair = this.targetLang ? (this.sourceLang || '?') + ' → ' + this.targetLang : '原文转录（不翻译）';
 
         lines.push(`# ${title}`);
         lines.push('');
@@ -424,7 +424,7 @@ export class SessionStore {
             for (const seg of chunk.segments) {
                 if (seg.src) {
                     lines.push(`[${seg.ts}] ${seg.src}`);
-                    lines.push(`→ ${seg.tgt}`);
+                    if (seg.tgt) lines.push(`→ ${seg.tgt}`);
                 } else {
                     lines.push(`[${seg.ts}] ${seg.tgt}`);
                 }

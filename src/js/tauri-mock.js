@@ -6,12 +6,13 @@
  */
 
 if (!window.__TAURI__ && location.port === '3111') {
+    window.__TAURI_MOCK__ = true;
     console.warn('[tauri-mock] Browser dev mode — Tauri APIs are mocked');
 
     const mockSettings = {
         translation_mode: 'soniox',
         source_language: 'auto',
-        target_language: 'vi',
+        target_language: 'zh',
         soniox_api_key: '',
         elevenlabs_api_key: '',
         google_tts_api_key: '',
@@ -61,18 +62,35 @@ if (!window.__TAURI__ && location.port === '3111') {
         { short_name: 'en-GB-SoniaNeural', friendly_name: 'Sonia', gender: 'Female', locale: 'en-GB' },
     ]);
 
+    let recording = null;
+    const recordings = [];
     window.__TAURI__ = {
         core: {
             invoke: async (cmd, args) => {
                 console.log('[tauri-mock] invoke:', cmd, args);
                 switch (cmd) {
+                    case 'list_sessions': return [];
+                    case 'recording_status': return recording ? { active: true, paused: recording.paused, duration_sec: recording.duration + (recording.paused ? 0 : (Date.now() - recording.since) / 1000), error: null } : { active: false, paused: false, duration_sec: 0, error: null };
+                    case 'start_recording':
+                        recording = { ...args, id: 'preview', created_at: new Date().toISOString(), duration: 0, since: Date.now(), paused: false };
+                        return recording;
+                    case 'pause_recording':
+                        if (!recording.paused) recording.duration += (Date.now() - recording.since) / 1000;
+                        recording.since = Date.now(); recording.paused = args.paused; return null;
+                    case 'stop_recording': {
+                        if (!recording) return null;
+                        const item = { ...recording, duration_sec: recording.duration + (recording.paused ? 0 : (Date.now() - recording.since) / 1000) };
+                        recordings.unshift(item); recording = null; return item;
+                    }
+                    case 'list_recordings': return recordings;
+                    case 'open_recording': return null;
                     case 'get_settings':
                         return mockSettings;
                     case 'save_settings':
                         Object.assign(mockSettings, args?.newSettings || {});
                         return null;
                     case 'get_platform_info':
-                        return { os: 'macos', arch: 'aarch64' };
+                        return JSON.stringify({ os: 'macos', arch: 'aarch64', is_arm_hardware: true });
                     case 'microsoft_list_voices':
                         return mockMsVoices;
                     case 'local_tts_list_models':
@@ -128,13 +146,20 @@ if (!window.__TAURI__ && location.port === '3111') {
             // Browser dev: pretend the user picked a folder (null would mean "cancelled").
             open: async () => '/Users/dev/piper-models',
         },
+        event: { listen: async () => () => {} },
         window: {
+            LogicalSize: class { constructor(width, height) { this.width = width; this.height = height; } },
             getCurrentWindow: () => ({
+                onCloseRequested: async () => () => {},
+                listen: async () => () => {},
+                onResized: async () => () => {},
+                scaleFactor: async () => 1,
                 setAlwaysOnTop: async () => {},
                 outerPosition: async () => ({ x: 100, y: 100 }),
                 innerSize: async () => ({ width: 800, height: 600 }),
                 setPosition: async () => {},
                 setSize: async () => {},
+                center: async () => {},
                 close: async () => { window.close(); },
                 minimize: async () => {},
                 toggleMaximize: async () => {},

@@ -3,6 +3,9 @@
  * Wires together: settings, UI, Soniox client, and audio capture
  */
 
+import { canonicalSchool, canonicalCourse } from './course-catalog.js';
+import { Recorder } from './recorder.js';
+import { CoursePicker } from './course-picker.js';
 import { settingsManager } from './settings.js';
 import { TranscriptUI } from './ui.js';
 import { sonioxClient } from './soniox.js';
@@ -60,6 +63,10 @@ class App {
     async init() {
         // Load settings
         await settingsManager.load();
+        if (!localStorage.getItem('reading-size-v2')) {
+            if ((settingsManager.get().font_size || 16) < 20) await settingsManager.save({ font_size: 20 });
+            localStorage.setItem('reading-size-v2', '1');
+        }
 
         // Init transcript UI
         const transcriptContainer = document.getElementById('transcript-content');
@@ -70,7 +77,7 @@ class App {
         // Init session store — one session file lives across many Start/Pause
         // cycles; it autosaves while recording and finalizes on Stop or app close.
         const initSettings = settingsManager.get();
-        const initialSchool = localStorage.getItem('classroom_school') || '牛津大学';
+        const initialSchool = localStorage.getItem('classroom_school') || 'BNBU';
         const initialCourse = localStorage.getItem('classroom_course') || '未分类课程';
         sessionStore.init({
             engine: initSettings.translation_mode || 'soniox',
@@ -85,6 +92,7 @@ class App {
 
         // Apply saved settings to UI
         this._applySettings(settingsManager.get());
+        this.transcriptUI.showPlaceholder();
 
         // Bind event listeners
         this._bindEvents();
@@ -112,6 +120,7 @@ class App {
         this._readMode = 'live';
         this._reader = null;
         this._initReadMode();
+        this.recorder = new Recorder(this);
 
         // Wire TTS audio callbacks for every provider (single source of registration
         // so a new provider can never be silently left unwired).
@@ -663,11 +672,13 @@ class App {
         // saved segment has both source and target text.
         this._sonioxOriginalQueue = [];
         sonioxClient.onOriginal = (text, speaker, language) => {
+            invoke('speech_diagnostic', {stage: 'frontend_original', count: 1, bytes: text.length}).catch(() => {});
             this.transcriptUI.addOriginal(text, speaker, language);
             this._sonioxOriginalQueue.push(text);
         };
 
         sonioxClient.onTranslation = (text) => {
+            invoke('speech_diagnostic', {stage: 'frontend_translation', count: 1, bytes: text.length}).catch(() => {});
             this.transcriptUI.addTranslation(text);
             const src = this._sonioxOriginalQueue.shift() || '';
             sessionStore.addSegment(src, text);
@@ -683,6 +694,10 @@ class App {
         };
 
         sonioxClient.onStatusChange = (status) => {
+            // Terminal network/API failures release capture and unlock retry.
+            if (status === 'error' && this.isRunning && this.translationMode === 'soniox') {
+                this.pause().finally(() => this._updateStatus('error'));
+            }
             this._updateStatus(status);
         };
 
@@ -696,26 +711,7 @@ class App {
     }
 
     _bindClassroomContext() {
-        const schoolInput = document.getElementById('classroom-school');
-        const courseInput = document.getElementById('classroom-course');
-        const label = document.getElementById('classroom-context-label');
-        if (!schoolInput || !courseInput) return;
-
-        schoolInput.value = localStorage.getItem('classroom_school') || '牛津大学';
-        courseInput.value = localStorage.getItem('classroom_course') || '未分类课程';
-        const apply = () => {
-            const school = schoolInput.value.trim() || '未分类学校';
-            const course = courseInput.value.trim() || '未分类课程';
-            localStorage.setItem('classroom_school', school);
-            localStorage.setItem('classroom_course', course);
-            if (label) label.textContent = `${school} · ${course}`;
-            sessionStore.setContext(school, course);
-        };
-        schoolInput.addEventListener('change', apply);
-        courseInput.addEventListener('change', apply);
-        schoolInput.addEventListener('blur', apply);
-        courseInput.addEventListener('blur', apply);
-        apply();
+        this.coursePicker = new CoursePicker(this);
     }
 
     _currentClassroomContext() {
@@ -743,6 +739,10 @@ class App {
             // Cmd/Ctrl + Enter: Start/Stop
             if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
                 e.preventDefault();
+                if (getActivity() === 'record') {
+                    this.recorder.run(() => this.recorder.active ? this.recorder.stop() : this.recorder.start());
+                    return;
+                }
                 if (this.isStarting) return;
                 (async () => {
                     try {
@@ -1721,10 +1721,12 @@ class App {
     _onActivityChanged({ activity, previous }) {
         if (previous === 'read' && activity !== 'read') this._exitReadMode();
         if (activity === 'read') this._enterReadMode();
-        if (activity === 'library') this._showSessions();
+        if (activity === 'library') this._libraryLoad = this._showSessions();
+        if (activity === 'record') this.recorder?.enter().catch(e => this.recorder.error(e));
     }
 
     async _enterReadMode() {
+        if (this.recorder?.active || this.recorder?.busy) { setActivity('record'); this._showToast('请先完成转录，再使用朗读。', 'error'); return; }
         // Stop any running Live session AND drain the shared provider's queue so an in-flight
         // Live synth cannot fire onAudioChunk into the Live context after the switch.
         // Panel visibility is owned by ui-shell; here we only hide the Live-only
@@ -2316,9 +2318,12 @@ class App {
     // ─── Start/Stop ────────────────────────────────────────
 
     async start() {
+        if (this.recorder?.active || this.recorder?.busy || this.coursePicker?.changing) {
+            this._showToast('请先完成转录或等待课程切换完成。', 'error'); return;
+        }
         const settings = settingsManager.get();
         this.translationMode = settings.translation_mode || 'soniox';
-        console.log('[App] start() called, translation_mode:', this.translationMode, 'settings:', JSON.stringify(settings));
+        console.log('[App] start() called, translation_mode:', this.translationMode);
 
         // Local MLX needs macOS Apple Silicon — block here (option is selectable
         // but can't actually run on other platforms) instead of crashing.
@@ -2604,6 +2609,7 @@ class App {
                 audioChunkCount++;
                 if (audioChunkCount <= 3 || audioChunkCount % 50 === 0) {
                     console.log(`[Audio] Batch #${audioChunkCount}, size:`, pcmData?.length || 0);
+                    invoke('speech_diagnostic', {stage: 'frontend_audio', count: audioChunkCount, bytes: pcmData?.length || pcmData?.byteLength || 0}).catch(() => {});
                 }
                 // Forward batched audio to Soniox
                 const bytes = new Uint8Array(pcmData);
@@ -3108,6 +3114,7 @@ class App {
     // that finalizes the file), then best-effort engine teardown via pause().
     // Both are idempotent, so running this more than once is harmless.
     async _flushOnExit() {
+        try { await this.recorder?.flush(); } catch (e) { console.error('[Transcription] exit save failed:', e); }
         try { await sessionStore.endSession(); } catch (e) { console.error('[App] exit flush (endSession) failed:', e); }
         try { await this.pause(); } catch (e) { console.error('[App] exit flush (pause) failed:', e); }
     }
@@ -3115,14 +3122,14 @@ class App {
     // Two close routes, one flush:
     //  • window ✕ / appWindow.close() → onCloseRequested (frontend)
     //  • Cmd+Q / Dock quit → Rust RunEvent::ExitRequested emits 'app-exit-requested'
-    // Both flush (raced against a 3s deadline so a hung engine can't wedge the
+    // Both flush (raced against an 8s deadline so a hung engine can't wedge the
     // app) then exit_app, which force-exits the process cleanly in Rust.
     async _bindCloseHooks() {
         await this.appWindow.onCloseRequested(async (event) => {
             if (this._closing) return;
             this._closing = true;
             event.preventDefault();
-            await Promise.race([this._flushOnExit(), this._sleep(3000)]);
+            await Promise.race([this._flushOnExit(), this._sleep(8000)]);
             try {
                 await invoke('exit_app');
             } catch {
@@ -3133,7 +3140,7 @@ class App {
         await this.appWindow.listen('app-exit-requested', async () => {
             if (this._closing) return;
             this._closing = true;
-            await Promise.race([this._flushOnExit(), this._sleep(3000)]);
+            await Promise.race([this._flushOnExit(), this._sleep(8000)]);
             try { await invoke('exit_app'); } catch {}
         });
     }
@@ -3420,7 +3427,13 @@ class App {
         try {
             const cmd = query && query.trim() ? 'search_sessions' : 'list_sessions';
             const args = query && query.trim() ? { query: query.trim() } : {};
-            const sessions = await invoke(cmd, args);
+            let sessions = await invoke(cmd, args);
+            if (query?.trim()) {
+                const q = query.trim().toLowerCase();
+                const all = await invoke('list_sessions');
+                const matches = all.filter(s => [canonicalSchool(s.school), canonicalCourse(s.course, s.school)].some(v => v?.toLowerCase().includes(q)));
+                sessions = [...new Map([...sessions, ...matches].map(s => [s.id, s])).values()];
+            }
             if (sessions.length === 0) {
                 listEl.innerHTML = '<div class="sessions-empty">No saved sessions yet.</div>';
                 return;
@@ -3464,7 +3477,7 @@ class App {
                     const id = btn.dataset.id;
                     // Block deleting the active session — the next autosave would
                     // just resurrect the file the user deleted.
-                    if (id === sessionStore.id) {
+                    if (id === sessionStore.id || (this.recorder?.active && id === this.recorder.store.id)) {
                         this._showToast('Cannot delete the active session — Stop it first', 'error');
                         return;
                     }
@@ -3494,8 +3507,8 @@ class App {
     _renderGroupedSessions(sessions) {
         const schools = new Map();
         for (const session of sessions) {
-            const school = session.school || '未分类学校';
-            const course = session.course || '未分类课程';
+            const school = canonicalSchool(session.school) || '未分类学校';
+            const course = canonicalCourse(session.course, session.school) || '未分类课程';
             if (!schools.has(school)) schools.set(school, new Map());
             const courses = schools.get(school);
             if (!courses.has(course)) courses.set(course, []);
@@ -3521,7 +3534,7 @@ class App {
         const engine = s.engine || 'unknown';
         const engineBadge = s.has_legacy_only
             ? `<span class="session-badge badge-legacy">legacy</span>`
-            : `<span class="session-badge badge-engine">${this._esc(engine)}</span>`;
+            : `<span class="session-badge badge-engine">${this._esc(engine === 'soniox-transcription' ? '原文转录' : engine)}</span>`;
         const langPair = s.source_lang && s.target_lang
             ? `<span class="session-badge">${this._esc(s.source_lang)} → ${this._esc(s.target_lang)}</span>`
             : '';
@@ -3579,8 +3592,8 @@ class App {
             <article class="archive-turn">
                 <time>${this._esc(seg.ts || '')}</time>
                 <div class="archive-bilingual">
-                    <p class="archive-zh">${this._esc(seg.tgt || '')}</p>
-                    ${seg.src ? `<p class="archive-en">${this._esc(seg.src)}</p>` : ''}
+                    ${seg.tgt ? `<p class="archive-zh">${this._esc(seg.tgt)}</p>` : ''}
+                    ${seg.src ? `<p class="${data.engine === 'soniox-transcription' ? 'archive-original' : 'archive-en'}">${this._esc(seg.src)}</p>` : ''}
                 </div>
             </article>`).join('');
         const highlights = (data.highlights || []).map(item => `
@@ -3596,7 +3609,7 @@ class App {
                 <span>${this._esc(data.school || '未分类学校')}</span><i>›</i><span>${this._esc(data.course || '未分类课程')}</span>
                 <time>${this._esc((data.created_at || '').slice(0, 16).replace('T', ' '))}</time>
             </header>
-            <section class="archive-transcript"><h3>双语课堂记录</h3>${transcript || '<p class="sessions-empty">本节没有字幕内容</p>'}</section>
+            <section class="archive-transcript"><h3>${data.engine === 'soniox-transcription' ? '原文转录' : '双语课堂记录'}</h3>${transcript || '<p class="sessions-empty">本节没有字幕内容</p>'}</section>
             ${highlights ? `<section class="archive-highlights"><h3>重点标记</h3>${highlights}</section>` : ''}
             ${qa ? `<section class="archive-chat"><h3>课堂问答</h3>${qa}</section>` : ''}
             ${data.summary ? `<section class="archive-summary"><h3>课后总结</h3><p>${this._esc(data.summary)}</p></section>` : ''}

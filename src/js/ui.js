@@ -218,7 +218,7 @@ export class TranscriptUI {
           <line x1="12" y1="19" x2="12" y2="23"/>
           <line x1="8" y1="23" x2="16" y2="23"/>
         </svg>
-        <p>Press ▶ to start translating</p>
+        <h2>准备好，开始这一节课</h2><p>选好课程，点击「开始翻译」。<br>只需要原文，可以切换到「只转录」。</p>
         <p class="shortcut-hint">⌘ Enter</p>
       </div>
     `;
@@ -255,7 +255,7 @@ export class TranscriptUI {
             <div class="listening-waves">
                 <span></span><span></span><span></span><span></span><span></span>
             </div>
-            <p>Listening...</p>
+            <p>正在聆听，等待语音…</p>
         `;
         this.contentEl.appendChild(indicator);
     }

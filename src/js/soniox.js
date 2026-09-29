@@ -1,3 +1,4 @@
+import { createSonioxSocket } from './soniox-socket.js';
 /**
  * Soniox WebSocket Client
  * Connects directly to wss://stt-rt.soniox.com/transcribe-websocket
@@ -31,6 +32,9 @@ const KEEPALIVE_INTERVAL_MS = 15000;
 export class SonioxClient {
     constructor() {
         this.ws = null;
+        this._pendingWs = null;
+        this._connectTimer = null;
+        this._reconnectTimer = null;
         this.apiKey = '';
         this.isConnected = false;
         this._reconnectAttempts = 0;
@@ -79,7 +83,8 @@ export class SonioxClient {
 
         let newWs;
         try {
-            newWs = new WebSocket(SONIOX_ENDPOINT);
+            newWs = createSonioxSocket(SONIOX_ENDPOINT);
+            this._pendingWs = newWs;
             console.log('[Soniox] WebSocket created, readyState:', newWs.readyState);
         } catch (err) {
             console.error('[Soniox] Failed to create WebSocket:', err);
@@ -88,7 +93,20 @@ export class SonioxClient {
             return;
         }
 
+        clearTimeout(this._connectTimer);
+        this._connectTimer = setTimeout(() => {
+            if (this._pendingWs !== newWs) return;
+            newWs._isOld = true;
+            newWs.close();
+            this._pendingWs = null;
+            this._setStatus('error');
+            this.onError?.('翻译连接超时，请检查网络后重新开始。');
+        }, 12000);
+
         newWs.onopen = () => {
+            if (this._intentionalDisconnect || newWs._isOld) { newWs.close(); return; }
+            clearTimeout(this._connectTimer);
+            this._pendingWs = null;
             console.log('[Soniox] WebSocket OPEN');
 
             // Build config message
@@ -178,9 +196,11 @@ export class SonioxClient {
                     return;
                 }
 
+                window.__TAURI__?.core.invoke('speech_diagnostic', {stage: 'frontend_response', count: 1, bytes: data.tokens?.length || 0}).catch(() => {});
                 this._handleResponse(data);
             } catch (err) {
                 console.error('Failed to parse Soniox response:', err);
+                window.__TAURI__?.core.invoke('speech_diagnostic', {stage: 'frontend_response_error', count: 1, bytes: 0}).catch(() => {});
             }
         };
 
@@ -197,6 +217,10 @@ export class SonioxClient {
                 return;
             }
 
+            if (this._pendingWs === newWs) {
+                clearTimeout(this._connectTimer);
+                this._pendingWs = null;
+            }
             console.log('[Soniox] WebSocket CLOSED, code:', event.code, 'reason:', event.reason, 'wasClean:', event.wasClean);
             this.isConnected = false;
 
@@ -244,6 +268,13 @@ export class SonioxClient {
      */
     disconnect() {
         this._intentionalDisconnect = true;
+        clearTimeout(this._connectTimer);
+        clearTimeout(this._reconnectTimer);
+        if (this._pendingWs) {
+            this._pendingWs._isOld = true;
+            this._pendingWs.close();
+            this._pendingWs = null;
+        }
         this._stopSessionTimer();
         this._stopKeepalive();
 
@@ -507,7 +538,8 @@ export class SonioxClient {
         this._setStatus('connecting');
         this.onError?.(`${reason}. Reconnecting (${this._reconnectAttempts}/${MAX_RECONNECT})...`);
 
-        setTimeout(() => {
+        clearTimeout(this._reconnectTimer);
+        this._reconnectTimer = setTimeout(() => {
             if (!this._intentionalDisconnect && this._config) {
                 const carryover = this._getCarryoverContext();
                 this._doConnect(this._config, carryover);

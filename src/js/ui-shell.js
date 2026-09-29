@@ -8,7 +8,7 @@
  * dispatched from here.
  */
 
-const ACTIVITIES = ['live', 'read', 'library'];
+const ACTIVITIES = ['live', 'record', 'read', 'library'];
 
 let currentActivity = 'live';
 
@@ -198,7 +198,14 @@ export async function applyWindowMode(mode) {
     if (target && mode === 'expanded' && target.w < 1100) target = EXPANDED_DEFAULT;
     if (target) {
         applyingMode = true;
-        try { await appWindowRef.setSize(new LogicalSize(target.w, target.h)); } catch { }
+        // A window is initially centered at its default size. Restoring a larger
+        // saved size without repositioning used to push the assistant off-screen.
+        const width = Math.min(target.w, window.screen.availWidth || target.w);
+        const height = Math.min(target.h, window.screen.availHeight || target.h);
+        try {
+            await appWindowRef.setSize(new LogicalSize(width, height));
+            if (mode === 'expanded') await appWindowRef.center();
+        } catch { }
         applyingMode = false;
     }
     const btn = document.getElementById('btn-window-mode');

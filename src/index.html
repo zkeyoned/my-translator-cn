@@ -5,10 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>My Translator</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles/main.css" />
+  <link rel="stylesheet" href="styles/workspace.css" />
 </head>
 
 <body>
@@ -31,6 +29,7 @@
           <button class="activity-tab active" data-activity="live" title="实时翻译" type="button">
             <svg class="sfx" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2l2-6 3 12 3-9 2 5 2-3h4"/></svg><span class="tab-label">实时翻译</span><span id="live-tab-badge" class="live-tab-badge"></span>
           </button>
+          <button class="activity-tab" data-activity="record" type="button" title="实时转录原文，不翻译"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg><span class="tab-label">只转录</span><span id="record-tab-badge" class="live-tab-badge"></span></button>
           <button class="activity-tab" data-activity="read" title="朗读文字" type="button"><svg class="sfx" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H19v3H6.5A2.5 2.5 0 0 1 4 20.5z"/></svg><span class="tab-label">朗读</span></button>
           <button class="activity-tab" data-activity="library" title="永久保存的课堂会话" type="button"><svg class="sfx" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/></svg><span class="tab-label">课程库</span></button>
         </div>
@@ -103,8 +102,9 @@
           <div><strong>课堂工作台</strong><span id="classroom-context-label">牛津大学 · 未分类课程</span></div>
         </div>
         <div class="classroom-context-editor">
-          <label>学校<input id="classroom-school" type="text" value="牛津大学" placeholder="例如：牛津大学"></label>
-          <label>课程<input id="classroom-course" type="text" value="未分类课程" placeholder="例如：金融分析"></label>
+          <label>学校<select id="classroom-school" aria-label="学校"></select></label>
+          <label>课程<select id="classroom-course" aria-label="课程"></select></label>
+          <small class="course-source">本学期课程 · 来自知识库</small>
         </div>
         <nav class="classroom-nav">
           <button class="active" type="button"><span><svg class="sfx" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/></svg></span>双语实时</button>
@@ -133,7 +133,7 @@
             <line x1="12" y1="19" x2="12" y2="23" />
             <line x1="8" y1="23" x2="16" y2="23" />
           </svg>
-          <p>Press ▶ to start translating</p>
+          <h2>准备好，开始这一节课</h2><p>选好课程，点击「开始翻译」。<br>只需要原文，可以切换到「只转录」。</p>
         </div>
       </div>
 
@@ -303,6 +303,27 @@
       </div>
       <div id="read-hint" class="read-hint"></div>
     </div>
+
+    <section id="record-panel" class="activity-panel" data-activity="record" aria-label="只转录">
+      <div class="record-workspace transcription-workspace">
+        <header class="record-heading"><div><span class="workspace-eyebrow">MY TRANSLATOR / TRANSCRIPT</span><h1>把原话记下来</h1><p>说什么，就记什么。保留原来的语言，不进行翻译。</p></div><button id="recorder-folder" class="btn-secondary" type="button">打开文字文件夹 ↗</button></header>
+        <div id="recorder-card" class="recorder-card transcription-card">
+          <div class="recorder-top"><span>实时转录</span><span id="recorder-context"></span><button id="recorder-course" class="btn-secondary" type="button">更换课程</button></div>
+          <div class="recorder-fields"><label>记录名称<input id="recorder-title" maxlength="200" placeholder="例如：课堂讨论（选填）"></label><label>声音来源<select id="recorder-source"><option value="microphone">麦克风</option><option value="system">系统声音</option></select></label><label>说话语言<select id="recorder-language"><option value="auto">自动识别</option><option value="zh">中文</option><option value="en">英语</option></select></label></div>
+          <div class="transcription-toolbar"><p id="recorder-state" role="status">准备就绪</p><span id="recorder-time">00:00:00</span></div>
+          <div id="transcription-output" class="transcription-output" aria-label="转录原文" tabindex="0">
+            <div id="transcription-empty"><strong>文字会实时出现在这里</strong><p>点击「开始转录」，就可以边听边记。</p></div>
+            <div id="transcription-final"></div><p id="transcription-provisional" class="transcription-provisional"></p>
+          </div>
+          <div class="recorder-actions"><button id="recorder-start" class="primary-action-btn" type="button">● 开始转录</button><button id="recorder-pause" class="btn-secondary" type="button" hidden>暂停</button><button id="recorder-stop" class="primary-action-btn" type="button" hidden>■ 完成并保存文字</button><button id="recorder-copy" class="btn-secondary" type="button" disabled>复制原文</button></div>
+          <p class="recorder-note">原文每 15 秒自动保存 · 完成后可在课程库查看 · ⌘ Enter 开始／完成</p>
+          <p id="recorder-saved" role="status"></p>
+        </div>
+        <div class="recordings-heading"><h2>转录记录 <span id="recordings-count">0 段</span></h2><button id="recordings-refresh" class="btn-secondary" type="button">刷新</button></div>
+        <div id="recordings-list"></div>
+        <details id="legacy-audio"><summary>已有音频文件</summary><p>之前保存的音频仍在这里。</p><div id="legacy-audio-list"></div></details>
+      </div>
+    </section>
 
     <!-- Library activity panel — saved sessions (list + viewer) -->
     <div id="library-panel" class="activity-panel" data-activity="library">

@@ -12,3 +12,9 @@ pub mod session_store;
 pub mod settings;
 pub mod transcript;
 pub mod classroom;
+
+pub mod recording;
+
+pub mod soniox_socket;
+
+pub mod speech_diagnostics;
