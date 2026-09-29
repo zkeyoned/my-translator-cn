@@ -43,6 +43,9 @@ const DEFAULT_SETTINGS = {
   local_tts_voice: 'vi_VN-vais1000-medium',
   local_tts_speed: 1.0,
   local_tts_models_dir: '',
+  // 课后转写（国内直连，阿里云百炼北京地域）— 由用户自己填写
+  cn_asr_api_key: '',
+  cn_asr_model: '',
 };
 
 class SettingsManager {

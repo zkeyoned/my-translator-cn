@@ -10,7 +10,7 @@ const clock = seconds => {
 };
 
 // Retains the original entry's IDs, but the activity is now transcription.
-// Old audio files remain independently available under "已有音频".
+// WAV recordings (including the 9/23 ones) live in offline-recorder.js「仅录音（不联网）」.
 export class Recorder {
     constructor(app) {
         this.app = app;
@@ -36,7 +36,6 @@ export class Recorder {
         $('recorder-folder').addEventListener('click', () => this.run(() => invoke('open_transcript_dir')));
         $('recorder-course').addEventListener('click', () => setActivity('live'));
         $('recordings-refresh').addEventListener('click', () => this.run(() => this.refreshList()));
-        $('legacy-audio').addEventListener('toggle', () => { if ($('legacy-audio').open) this.refreshAudio().catch(e => this.error(e)); });
         setInterval(() => {
             if (this.startedAt) $('recorder-time').textContent = clock(this.elapsed + (Date.now() - this.startedAt) / 1000);
         }, 500);
@@ -64,8 +63,9 @@ export class Recorder {
         $('recorder-pause').textContent = this.paused ? '继续转录' : '暂停';
         for (const id of ['recorder-source', 'recorder-title', 'recorder-language', 'recorder-course']) $(id).disabled = this.active || this.busy;
         $('recorder-copy').disabled = this.store.isEmpty();
-        $('record-tab-badge').classList.toggle('visible', this.active);
-        this.app.coursePicker?.setLocked(this.active || this.busy);
+        const offline = !!this.app.offlineRecorder?.active;
+        $('record-tab-badge').classList.toggle('visible', this.active || offline);
+        this.app.coursePicker?.setLocked(this.active || this.busy || offline);
         if (!this.failure && !this.busy) $('recorder-state').textContent = this.active ? (this.paused ? '已暂停 · 点击继续可接着记' : '正在转录 · 保留说话的原语言') : '准备就绪';
     }
     async enter() {
@@ -92,6 +92,7 @@ export class Recorder {
     }
     async start() {
         if (this.app.isStarting || this.app.coursePicker?.changing) throw new Error('请等待当前操作完成。');
+        if (this.app.offlineRecorder?.active) throw new Error('正在「仅录音（不联网）」，请先结束录音再实时转录。');
         const key = settingsManager.get().soniox_api_key;
         if (!key) throw new Error('只转录使用 Standard / Soniox 语音识别。请在设置中填写该密钥。');
         if (this.active && !this.paused) return;
@@ -211,20 +212,5 @@ export class Recorder {
             }));
             row.append(copy, open); list.append(row);
         }
-    }
-    async refreshAudio() {
-        const list = $('legacy-audio-list'); list.replaceChildren();
-        const items = await invoke('list_recordings');
-        for (const item of items) {
-            const row = document.createElement('article'); row.className = 'recording-item';
-            const name = document.createElement('span'); name.textContent = `${item.title || '未命名音频'} · ${clock(item.duration_sec)}`;
-            const play = document.createElement('button'); play.type = 'button'; play.className = 'btn-secondary'; play.textContent = '打开音频 ↗';
-            play.addEventListener('click', () => this.run(async () => {
-                if (this.active && !this.paused) throw new Error('请先暂停转录，再播放音频。');
-                await invoke('open_recording', { id: item.id });
-            }));
-            row.append(name, play); list.append(row);
-        }
-        if (!items.length) list.textContent = '没有历史音频文件。';
     }
 }

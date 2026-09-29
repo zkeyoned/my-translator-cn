@@ -520,6 +520,11 @@ pub fn update_session_title(app: AppHandle, id: String, title: String) -> Result
     Ok(())
 }
 
+/// Original-language-only records: live 只转录, and 课后转写 without a translation track.
+fn is_source_only(data: &SessionData) -> bool {
+    data.engine == "soniox-transcription" || (data.engine.starts_with("offline-") && data.target_lang.is_empty())
+}
+
 fn export_segment_text(segment: &Segment) -> &str {
     if segment.tgt.trim().is_empty() { &segment.src } else { &segment.tgt }
 }
@@ -661,10 +666,10 @@ fn classroom_pdf_text(data: &SessionData) -> String {
             out.push_str(&format!("Q [{}] {}\nA: {}\n\n", item.ts, item.question, item.answer));
         }
     }
-    out.push_str(if data.engine == "soniox-transcription" { "原文转录\n----------------------------------------\n" } else { "双语课堂记录\n----------------------------------------\n" });
+    out.push_str(if is_source_only(data) { "原文转录\n----------------------------------------\n" } else { "双语课堂记录\n----------------------------------------\n" });
     for seg in data.chunks.iter().flat_map(|chunk| chunk.segments.iter()) {
         if !seg.src.trim().is_empty() {
-            out.push_str(&format!("[{}] {}{}\n", seg.ts, if data.engine == "soniox-transcription" { "" } else { "EN: " }, seg.src.trim()));
+            out.push_str(&format!("[{}] {}{}\n", seg.ts, if is_source_only(data) { "" } else { "EN: " }, seg.src.trim()));
         }
         if !seg.tgt.trim().is_empty() {
             out.push_str(&format!("          ZH: {}\n", seg.tgt.trim()));
@@ -803,6 +808,13 @@ mod tests {
         seg.src = "中文原话也应保留".into();
         assert_eq!(export_segment_text(seg), "中文原话也应保留");
         assert!(classroom_pdf_text(&data).contains("原文转录"));
+        // 课后转写 without translation is also a source-only record.
+        let mut offline = sample_data("rec-test");
+        offline.engine = "offline-soniox".into();
+        offline.target_lang.clear();
+        assert!(is_source_only(&offline));
+        offline.target_lang = "zh".into();
+        assert!(!is_source_only(&offline));
     }
 
     #[test]

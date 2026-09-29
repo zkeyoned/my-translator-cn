@@ -96,6 +96,7 @@ pub fn run() {
             active_receiver: Mutex::new(None),
         })
         .manage(RecordingState::default())
+        .manage(commands::offline_transcribe::TranscribeState::default())
         .manage(LocalPipelineState {
             process: Mutex::new(None),
         })
@@ -160,6 +161,9 @@ pub fn run() {
             commands::recording::recording_status,
             commands::recording::list_recordings,
             commands::recording::open_recording,
+            commands::recording::mark_recording_transcribed,
+            commands::offline_transcribe::transcribe_recording,
+            commands::offline_transcribe::cancel_transcription,
             get_platform_info,
             exit_app,
         ])

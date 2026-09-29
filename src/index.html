@@ -306,7 +306,12 @@
 
     <section id="record-panel" class="activity-panel" data-activity="record" aria-label="只转录">
       <div class="record-workspace transcription-workspace">
-        <header class="record-heading"><div><span class="workspace-eyebrow">MY TRANSLATOR / TRANSCRIPT</span><h1>把原话记下来</h1><p>说什么，就记什么。保留原来的语言，不进行翻译。</p></div><button id="recorder-folder" class="btn-secondary" type="button">打开文字文件夹 ↗</button></header>
+        <header class="record-heading"><div><span class="workspace-eyebrow">MY TRANSLATOR / TRANSCRIPT</span><h1>把原话记下来</h1><p>说什么，就记什么。可以边听边转，也可以只录音、下课后再转成文字。</p></div><button id="recorder-folder" class="btn-secondary" type="button">打开文字文件夹 ↗</button></header>
+        <div class="record-mode-switch" role="tablist" aria-label="记录方式">
+          <button type="button" class="record-mode-btn" data-record-mode="live" role="tab" aria-selected="true"><strong>实时转录</strong><small>需要联网</small></button>
+          <button type="button" class="record-mode-btn" data-record-mode="offline" role="tab" aria-selected="false"><strong>仅录音（不联网）</strong><small>上课不开 VPN，下课再转文字</small></button>
+        </div>
+        <div id="record-live-view" data-record-view="live">
         <div id="recorder-card" class="recorder-card transcription-card">
           <div class="recorder-top"><span>实时转录</span><span id="recorder-context"></span><button id="recorder-course" class="btn-secondary" type="button">更换课程</button></div>
           <div class="recorder-fields"><label>记录名称<input id="recorder-title" maxlength="200" placeholder="例如：课堂讨论（选填）"></label><label>声音来源<select id="recorder-source"><option value="microphone">麦克风</option><option value="system">系统声音</option></select></label><label>说话语言<select id="recorder-language"><option value="auto">自动识别</option><option value="zh">中文</option><option value="en">英语</option></select></label></div>
@@ -321,7 +326,32 @@
         </div>
         <div class="recordings-heading"><h2>转录记录 <span id="recordings-count">0 段</span></h2><button id="recordings-refresh" class="btn-secondary" type="button">刷新</button></div>
         <div id="recordings-list"></div>
-        <details id="legacy-audio"><summary>已有音频文件</summary><p>之前保存的音频仍在这里。</p><div id="legacy-audio-list"></div></details>
+        </div>
+        <div id="record-offline-view" data-record-view="offline" hidden>
+          <div id="offline-card" class="recorder-card transcription-card offline-card">
+            <div class="recorder-top"><span>仅录音（不联网）</span><span id="offline-context"></span><button id="offline-course" class="btn-secondary" type="button">更换课程</button></div>
+            <p class="offline-lead">上课时不用开 VPN：声音只录进这台 Mac 的 WAV 文件，不连接任何服务器。下课后在下方列表点「转写」，文字按上课时间存进课程库，和实时转录的格式一样。</p>
+            <div class="recorder-fields"><label>录音名称<input id="offline-title" maxlength="200" placeholder="例如：第 5 讲（选填）"></label><label>声音来源<select id="offline-source"><option value="microphone">麦克风</option><option value="system">系统声音</option></select></label></div>
+            <div class="transcription-toolbar"><p id="offline-state" role="status">准备就绪 · 不联网</p><span id="offline-time">00:00:00</span></div>
+            <div class="recorder-actions"><button id="offline-start" class="primary-action-btn" type="button">● 开始录音（不联网）</button><button id="offline-pause" class="btn-secondary" type="button" hidden>暂停</button><button id="offline-stop" class="primary-action-btn" type="button" hidden>■ 结束录音</button><button id="offline-folder" class="btn-secondary" type="button">打开录音文件夹 ↗</button></div>
+            <p class="recorder-note">每秒落盘一次，意外退出最多丢 1 秒 · 约 115 MB／小时 · ⌘ Enter 开始／结束</p>
+          </div>
+          <div class="recordings-heading"><h2>录音 · 课后转写 <span id="offline-count">0 段</span></h2><button id="offline-refresh" class="btn-secondary" type="button">刷新</button></div>
+          <div class="offline-options">
+            <div class="recorder-fields">
+              <label>转写服务<select id="offline-provider"><option value="soniox">Soniox 文件转写（需开 VPN）</option><option value="dashscope">阿里云百炼（国内直连）</option></select></label>
+              <label>说话语言<select id="offline-language"><option value="en">英语</option><option value="zh">中文</option><option value="auto">自动识别</option></select></label>
+              <label class="offline-check"><input type="checkbox" id="offline-translate"> 同时译成中文</label>
+            </div>
+            <div id="offline-cn-settings" class="recorder-fields offline-cn-settings" hidden>
+              <label>百炼 API Key（北京地域）<input id="offline-cn-key" type="password" autocomplete="off" placeholder="在百炼控制台创建后粘贴到这里"></label>
+              <label>模型<select id="offline-cn-model"><option value="fun-asr">fun-asr（推荐）</option><option value="paraformer-v2">paraformer-v2（最便宜）</option><option value="qwen-audio-3.1-asr-flash-filetrans">qwen-audio-3.1（按 token 计费）</option></select></label>
+              <label class="offline-save"><button id="offline-cn-save" class="btn-secondary" type="button">保存</button></label>
+            </div>
+            <p id="offline-provider-note" class="recorder-note"></p>
+          </div>
+          <div id="offline-list"></div>
+        </div>
       </div>
     </section>
 

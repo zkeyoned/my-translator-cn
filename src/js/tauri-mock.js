@@ -63,23 +63,43 @@ if (!window.__TAURI__ && location.port === '3111') {
     ]);
 
     let recording = null;
-    const recordings = [];
+    // A legacy (9/23-style) recording without status/spans, as list_recordings normalizes it.
+    const recordings = [{ id: '20260923-012848-ab261080-dc0f-4ba7-86f4-bf59d75f9b7a', title: '', school: 'BNBU', course: '数据结构与算法', source: 'microphone', created_at: '2026-09-23T01:28:48+08:00', duration_sec: 7.4, path: '', status: 'pending', spans: [{ started_at: '2026-09-22T17:28:48.000Z', ended_at: null, audio_offset_ms: 0 }] }];
+    const sessions = new Map();
     window.__TAURI__ = {
         core: {
             invoke: async (cmd, args) => {
                 console.log('[tauri-mock] invoke:', cmd, args);
                 switch (cmd) {
-                    case 'list_sessions': return [];
+                    case 'list_sessions': return [...sessions.values()].map(j => ({ ...j, chunk_count: j.chunks.length, segment_count: j.chunks.reduce((n, c) => n + c.segments.length, 0), has_legacy_only: false }));
+                    case 'save_session': sessions.set(args.id, args.jsonData); return null;
+                    case 'read_session': return { md: '', json: sessions.get(args.id) };
+                    case 'transcribe_recording': {
+                        const item = recordings.find(r => r.id === args.id);
+                        const send = p => args.onProgress?.onmessage?.(p);
+                        const wait = ms => new Promise(r => setTimeout(r, ms));
+                        for (const [stage, message] of [['prepare', '正在按静音处分段…'], ['upload', '正在上传（14 MB）…'], ['processing', 'Soniox 识别中…']]) { send({ stage, part: 1, parts: 2, message }); await wait(500); }
+                        send({ stage: 'part_done', part: 2, parts: 2, message: '完成' }); await wait(300);
+                        if (args.options.language === 'zh') throw '第 2/2 段：Soniox 转写失败：mock failure';
+                        const start = item.spans[0].started_at;
+                        return { provider: args.options.provider, parts: 2, session: { id: '260923-012848-rec-ab261080', created_at: start, ended_at: start, title: item.title, engine: `offline-${args.options.provider}`, source_lang: args.options.language, target_lang: args.options.translate_to || '', school: item.school, course: item.course, duration_sec: 7, chunks: [{ started_at: start, ended_at: start, segments: [{ ts: '01:28:49', src: 'Good morning, everyone.', tgt: args.options.translate_to ? '大家早上好。' : '' }, { ts: '01:28:52', src: 'Today we look at binary trees.', tgt: args.options.translate_to ? '今天我们看二叉树。' : '' }] }], qa: [], summary: '', highlights: [] } };
+                    }
+                    case 'mark_recording_transcribed': {
+                        const item = recordings.find(r => r.id === args.id);
+                        Object.assign(item, { status: 'done', session_id: args.sessionId, transcribe_provider: args.provider, transcribe_error: null });
+                        return item;
+                    }
+                    case 'cancel_transcription': return true;
                     case 'recording_status': return recording ? { active: true, paused: recording.paused, duration_sec: recording.duration + (recording.paused ? 0 : (Date.now() - recording.since) / 1000), error: null } : { active: false, paused: false, duration_sec: 0, error: null };
                     case 'start_recording':
-                        recording = { ...args, id: 'preview', created_at: new Date().toISOString(), duration: 0, since: Date.now(), paused: false };
+                        recording = { ...args, id: `20260930-0900${String(recordings.length).padStart(2, '0')}-preview`, created_at: new Date().toISOString(), duration: 0, since: Date.now(), paused: false, status: 'recording', spans: [{ started_at: new Date().toISOString(), ended_at: null, audio_offset_ms: 0 }] };
                         return recording;
                     case 'pause_recording':
                         if (!recording.paused) recording.duration += (Date.now() - recording.since) / 1000;
                         recording.since = Date.now(); recording.paused = args.paused; return null;
                     case 'stop_recording': {
                         if (!recording) return null;
-                        const item = { ...recording, duration_sec: recording.duration + (recording.paused ? 0 : (Date.now() - recording.since) / 1000) };
+                        const item = { ...recording, status: 'pending', duration_sec: recording.duration + (recording.paused ? 0 : (Date.now() - recording.since) / 1000) };
                         recordings.unshift(item); recording = null; return item;
                     }
                     case 'list_recordings': return recordings;

@@ -5,6 +5,7 @@
 
 import { canonicalSchool, canonicalCourse } from './course-catalog.js';
 import { Recorder } from './recorder.js';
+import { OfflineRecorder } from './offline-recorder.js';
 import { CoursePicker } from './course-picker.js';
 import { settingsManager } from './settings.js';
 import { TranscriptUI } from './ui.js';
@@ -38,6 +39,13 @@ const MS_VOICE_FALLBACK = [
     { short_name: 'en-US-JennyNeural', friendly_name: 'Jenny', gender: 'Female', locale: 'en-US' },
     { short_name: 'en-US-GuyNeural', friendly_name: 'Guy', gender: 'Male', locale: 'en-US' },
 ];
+
+
+// 只转录（实时）与「课后转写」不带译文时，课程库按原文展示。
+const isSourceOnly = data => data.engine === 'soniox-transcription'
+    || (String(data.engine || '').startsWith('offline-') && !data.target_lang);
+const engineLabel = engine => engine === 'soniox-transcription' ? '原文转录'
+    : String(engine || '').startsWith('offline-') ? '录音转写' : engine;
 
 class App {
     constructor() {
@@ -121,6 +129,7 @@ class App {
         this._reader = null;
         this._initReadMode();
         this.recorder = new Recorder(this);
+        this.offlineRecorder = new OfflineRecorder(this);
 
         // Wire TTS audio callbacks for every provider (single source of registration
         // so a new provider can never be silently left unwired).
@@ -740,6 +749,7 @@ class App {
             if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
                 e.preventDefault();
                 if (getActivity() === 'record') {
+                    if (this.offlineRecorder?.mode === 'offline') { this.offlineRecorder.toggle(); return; }
                     this.recorder.run(() => this.recorder.active ? this.recorder.stop() : this.recorder.start());
                     return;
                 }
@@ -1722,7 +1732,10 @@ class App {
         if (previous === 'read' && activity !== 'read') this._exitReadMode();
         if (activity === 'read') this._enterReadMode();
         if (activity === 'library') this._libraryLoad = this._showSessions();
-        if (activity === 'record') this.recorder?.enter().catch(e => this.recorder.error(e));
+        if (activity === 'record') {
+            this.recorder?.enter().catch(e => this.recorder.error(e));
+            if (this.offlineRecorder?.mode === 'offline') this.offlineRecorder.enter().catch(e => this.offlineRecorder.error(e));
+        }
     }
 
     async _enterReadMode() {
@@ -2320,6 +2333,9 @@ class App {
     async start() {
         if (this.recorder?.active || this.recorder?.busy || this.coursePicker?.changing) {
             this._showToast('请先完成转录或等待课程切换完成。', 'error'); return;
+        }
+        if (this.offlineRecorder?.active) {
+            this._showToast('正在「仅录音（不联网）」，请先到「只转录」页结束录音。', 'error'); return;
         }
         const settings = settingsManager.get();
         this.translationMode = settings.translation_mode || 'soniox';
@@ -3534,7 +3550,7 @@ class App {
         const engine = s.engine || 'unknown';
         const engineBadge = s.has_legacy_only
             ? `<span class="session-badge badge-legacy">legacy</span>`
-            : `<span class="session-badge badge-engine">${this._esc(engine === 'soniox-transcription' ? '原文转录' : engine)}</span>`;
+            : `<span class="session-badge badge-engine">${this._esc(engineLabel(engine))}</span>`;
         const langPair = s.source_lang && s.target_lang
             ? `<span class="session-badge">${this._esc(s.source_lang)} → ${this._esc(s.target_lang)}</span>`
             : '';
@@ -3593,7 +3609,7 @@ class App {
                 <time>${this._esc(seg.ts || '')}</time>
                 <div class="archive-bilingual">
                     ${seg.tgt ? `<p class="archive-zh">${this._esc(seg.tgt)}</p>` : ''}
-                    ${seg.src ? `<p class="${data.engine === 'soniox-transcription' ? 'archive-original' : 'archive-en'}">${this._esc(seg.src)}</p>` : ''}
+                    ${seg.src ? `<p class="${isSourceOnly(data) ? 'archive-original' : 'archive-en'}">${this._esc(seg.src)}</p>` : ''}
                 </div>
             </article>`).join('');
         const highlights = (data.highlights || []).map(item => `
@@ -3609,7 +3625,7 @@ class App {
                 <span>${this._esc(data.school || '未分类学校')}</span><i>›</i><span>${this._esc(data.course || '未分类课程')}</span>
                 <time>${this._esc((data.created_at || '').slice(0, 16).replace('T', ' '))}</time>
             </header>
-            <section class="archive-transcript"><h3>${data.engine === 'soniox-transcription' ? '原文转录' : '双语课堂记录'}</h3>${transcript || '<p class="sessions-empty">本节没有字幕内容</p>'}</section>
+            <section class="archive-transcript"><h3>${isSourceOnly(data) ? '原文转录' : '双语课堂记录'}</h3>${transcript || '<p class="sessions-empty">本节没有字幕内容</p>'}</section>
             ${highlights ? `<section class="archive-highlights"><h3>重点标记</h3>${highlights}</section>` : ''}
             ${qa ? `<section class="archive-chat"><h3>课堂问答</h3>${qa}</section>` : ''}
             ${data.summary ? `<section class="archive-summary"><h3>课后总结</h3><p>${this._esc(data.summary)}</p></section>` : ''}

@@ -14,6 +14,9 @@ pub mod transcript;
 pub mod classroom;
 
 pub mod recording;
+pub mod offline_transcribe;
+pub mod asr_soniox_async;
+pub mod asr_dashscope;
 
 pub mod soniox_socket;
 

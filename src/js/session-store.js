@@ -64,8 +64,16 @@ export class SessionStore {
 
     static async resume(id) {
         const result = await invoke('read_session', { id });
+        const s = SessionStore.fromJson(result.json);
+        s._mutations = 0; // freshly read from disk: nothing to persist yet
+        return s;
+    }
+
+    // Builds a store from SessionData JSON (disk, or a 课后转写 result from Rust).
+    // The store is marked dirty so persist() writes .md + .json through the
+    // exact same path as live sessions.
+    static fromJson(j) {
         const s = new SessionStore();
-        const j = result.json;
         s.id = j.id;
         s.createdAt = j.created_at;
         s.endedAt = j.ended_at;
@@ -80,6 +88,7 @@ export class SessionStore {
         s.qa = j.qa || [];
         s.summary = j.summary || '';
         s.highlights = j.highlights || [];
+        s._mutations = 1;
         return s;
     }
 

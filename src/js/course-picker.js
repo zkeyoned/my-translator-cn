@@ -44,7 +44,7 @@ export class CoursePicker {
         sessionStore.setContext(this.current.school, this.current.course);
     }
     async change(kind) {
-        if (this.changing || this.app.isStarting || this.app.recorder?.active) { this.render(); return; }
+        if (this.changing || this.app.isStarting || this.app.recorder?.active || this.app.offlineRecorder?.active) { this.render(); return; }
         this.changing = true;
         this.setLocked(true);
         try {

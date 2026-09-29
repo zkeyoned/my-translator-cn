@@ -102,6 +102,12 @@ pub struct Settings {
     /// Default false — speaker → mic feedback loop on shared devices.
     #[serde(default)]
     pub openai_audio_output: bool,
+    /// 课后转写（国内直连）：阿里云百炼北京地域 API Key。只由用户在界面里填写。
+    #[serde(default)]
+    pub cn_asr_api_key: String,
+    /// 课后转写（国内直连）模型：fun-asr | paraformer-v2 | qwen-audio-3.1-asr-flash-filetrans；空 = fun-asr
+    #[serde(default)]
+    pub cn_asr_model: String,
 }
 
 impl Default for Settings {
@@ -142,6 +148,8 @@ impl Default for Settings {
             local_tts_speed: 1.0,
             local_tts_models_dir: String::new(),
             openai_audio_output: false,
+            cn_asr_api_key: String::new(),
+            cn_asr_model: String::new(),
         }
     }
 }
