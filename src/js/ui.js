@@ -55,14 +55,6 @@ export class TranscriptUI {
 
     set provider(value) {
         this._provider = value;
-        // Qwen Live Flash has no source channel — strip the dual/sentence CSS
-        // class so the overlay reverts to single-column layout even if the
-        // user picked a comparison view.
-        const overlay = document.getElementById('overlay-view');
-        if (overlay) {
-            overlay.classList.toggle('dual-view', this.viewMode === 'dual' && value !== 'qwen');
-            overlay.classList.toggle('sentence-view', this.viewMode === 'sentence' && value !== 'qwen');
-        }
     }
 
     /**
@@ -88,8 +80,8 @@ export class TranscriptUI {
             if (viewMode === 'dual' || viewMode === 'sentence') this.maxChars = Math.max(this.maxChars, 500000);
             const overlay = document.getElementById('overlay-view');
             if (overlay) {
-                overlay.classList.toggle('dual-view', viewMode === 'dual' && this._provider !== 'qwen');
-                overlay.classList.toggle('sentence-view', viewMode === 'sentence' && this._provider !== 'qwen');
+                overlay.classList.toggle('dual-view', viewMode === 'dual');
+                overlay.classList.toggle('sentence-view', viewMode === 'sentence');
             }
             // Force scaffold rebuild — each view owns a different DOM skeleton.
             if (this.contentEl) { this.contentEl.innerHTML = ''; }
@@ -445,12 +437,7 @@ export class TranscriptUI {
         this._ensureContent();
         this._trimSegments();
 
-        // Qwen Live Flash is translation-only (no source transcript channel),
-        // so force single-panel even when the user picked a comparison view —
-        // otherwise the source side sits empty / shows dim provisional noise.
-        if (this.provider === 'qwen') {
-            this._renderSingle();
-        } else if (this.viewMode === 'sentence') {
+        if (this.viewMode === 'sentence') {
             this._renderSentence();
         } else if (this.viewMode === 'dual') {
             this._renderDual();
@@ -531,8 +518,9 @@ export class TranscriptUI {
         // Live block: the still-open sentence plus in-flight recognition.
         // Soniox streams source ASR in provisionalText; OpenAI splits source
         // (sourceProvisionalText) and target (provisionalText) streams.
-        const provEn = this.sourceProvisionalText || this.provisionalText;
-        const provZh = this.sourceProvisionalText ? this.provisionalText : '';
+        const split = this._splitStreams();
+        const provEn = split ? this.sourceProvisionalText : this.provisionalText;
+        const provZh = split ? this.provisionalText : '';
         let liveHtml = '';
         if (open || provEn || provZh) {
             const en = [open ? open.en : '', provEn].filter(Boolean).join(' ');
@@ -600,10 +588,9 @@ export class TranscriptUI {
             }
             // OpenAI splits source/target streams: when sourceProvisionalText is
             // present, provisionalText is already the translated stream → render
-            // as bright translated text. Qwen Live Flash is translation-only —
-            // provisionalText is the target language too. Soniox uses
+            // as bright translated text (same for Qwen). Soniox uses
             // provisionalText for source ASR → keep dim italic.
-            const isTargetStream = this.sourceProvisionalText || this.provider === 'qwen';
+            const isTargetStream = this.sourceProvisionalText || this._splitStreams();
             const cls = isTargetStream ? 'seg-translated' : 'seg-provisional';
             html += `<div class="seg-block"><div class="${cls}">${this._esc(this.provisionalText)}</div></div>`;
         }
@@ -617,6 +604,12 @@ export class TranscriptUI {
             ? this.container : parent;
         this._bindScrollTracking(scroller);
         if (shouldFollow) scroller.scrollTop = scroller.scrollHeight;
+    }
+
+    /** OpenAI / Qwen stream source and translation separately; Soniox's
+     *  provisionalText is source ASR. */
+    _splitStreams() {
+        return this.provider === 'openai' || this.provider === 'qwen';
     }
 
     _renderDual() {
@@ -648,9 +641,9 @@ export class TranscriptUI {
 
         let provisionalRow = '';
         if (this.sourceProvisionalText || this.provisionalText) {
-            const usingOpenAi = this.provider === 'openai';
-            const english = usingOpenAi ? this.sourceProvisionalText : this.provisionalText;
-            const chinese = usingOpenAi ? this.provisionalText : '';
+            const split = this._splitStreams();
+            const english = split ? this.sourceProvisionalText : this.provisionalText;
+            const chinese = split ? this.provisionalText : '';
             provisionalRow = `
               <div class="transcript-row provisional-row">
                 <div class="transcript-cell cell-chinese" data-side="chinese"><div class="seg-text pending">${chinese ? this._esc(chinese) : '正在翻译…'}</div></div>

@@ -16,6 +16,7 @@ export class QwenRealtimeClient {
         this.onStatusChange = () => {};
         this.onSegment = () => {};
         this.onProvisional = () => {};
+        this.onSourceProvisional = () => {};
         this.onError = () => {};
         this.onClosed = () => {};
 
@@ -84,6 +85,9 @@ export class QwenRealtimeClient {
                     this._provisionalBuffer = evt.text;
                     this.onProvisional(this._provisionalBuffer);
                 }
+                break;
+            case 'source':
+                this.onSourceProvisional(evt.text);
                 break;
             case 'error':
                 this.onError(evt.code, evt.message);

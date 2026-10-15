@@ -2522,8 +2522,8 @@ class App {
         this._updateStatus('connecting');
         const { QwenRealtimeClient } = await import('./qwen-realtime-client.js');
 
-        // qwen3.8 streams the source transcript too, but only per finished
-        // segment — keep the single-panel view, which renders translation live.
+        // qwen3.8 streams source and translation separately (like OpenAI), so
+        // dual / sentence views work.
         this.transcriptUI.provider = 'qwen';
 
         this.qwenClient = new QwenRealtimeClient();
@@ -2535,10 +2535,14 @@ class App {
         this.qwenClient.onProvisional = (text) => {
             this.transcriptUI.setProvisional(text, null, null);
         };
+        this.qwenClient.onSourceProvisional = (text) => {
+            this.transcriptUI.setSourceProvisional(text);
+        };
         this.qwenClient.onSegment = (sourceText, translatedText) => {
             if (sourceText) this.transcriptUI.addOriginal(sourceText, null, null);
             this.transcriptUI.addTranslation(translatedText);
             sessionStore.addSegment(sourceText || '', translatedText || '');
+            this.transcriptUI.clearSourceProvisional();
             this.transcriptUI.clearProvisional();
         };
         this.qwenClient.onError = (code, msg) => {

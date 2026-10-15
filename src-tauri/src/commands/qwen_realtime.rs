@@ -14,7 +14,7 @@
 //   - Source transcript is free and streamed alongside the translation.
 //
 // Event mapping (qwen3.8 — deltas, not snapshots):
-//   conversation.item.input_audio_transcription.delta → appended to source buffer
+//   conversation.item.input_audio_transcription.delta → appended; Source(text=pending source)
 //   response.text.delta → appended; Transcript(is_final=false, text=pending)
 //   response.text.done  → Transcript(is_final=true, text=rest of turn, source)
 //   A long turn (continuous lecture) is cut into finals at sentence ends so
@@ -60,6 +60,10 @@ pub enum QwenEvent {
         is_final: bool,
         /// Source-language text heard since the previous final (finals only).
         source: Option<String>,
+    },
+    /// Source-language text heard since the previous final (live, not final).
+    Source {
+        text: String,
     },
     Error {
         code: String,
@@ -295,7 +299,11 @@ impl Turn {
         match evt_type {
             "conversation.item.input_audio_transcription.delta" => {
                 self.source.push_str(&field("delta"));
-                vec![]
+                let text = self.source.trim().to_string();
+                if text.is_empty() {
+                    return vec![];
+                }
+                vec![QwenEvent::Source { text }]
             }
 
             "response.text.delta" => {
@@ -387,6 +395,11 @@ mod tests {
             serde_json::json!({"type": "response.text.done", "text": "下周，我们证明它。"}),
         ]);
         assert_eq!(finals(&out), vec![("下周，我们证明它。".into(), Some("Next week we prove it.".into()))]);
+        let live_source: Vec<&str> = out
+            .iter()
+            .filter_map(|e| match e { QwenEvent::Source { text } => Some(text.as_str()), _ => None })
+            .collect();
+        assert_eq!(live_source, vec!["Next week", "Next week we prove it."]);
     }
 
     #[test]
