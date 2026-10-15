@@ -3,20 +3,22 @@
 // Mirrors `my-translator-mobile` v0.4.3 client (see
 // my-translator-mobile/src/engines/qwen-realtime-client.ts).
 //
-// Key facts:
-//   - WS URL: dashscope-intl + ?model=qwen3-livetranslate-flash-realtime
+// Key facts (qwen3.8, Beijing region — probed with a real key 2026-10-15):
+//   - WS URL: dashscope.aliyuncs.com (Beijing) + ?model=qwen3.8-livetranslate-flash-realtime.
+//     A Beijing key is rejected by the dashscope-intl (Singapore) endpoint.
 //   - Audio in: pcm16 @ 16kHz mono (no resampling — Soniox pipeline native rate)
-//   - Server-VAD only. Manual input_audio_buffer.commit / response.create are
-//     rejected by Live Flash — server segments turns on its own.
-//   - Text-only modality. No TTS playback (would loop back into mic).
-//   - Source language MUST be explicit. "auto" falls back to "en" — Live Flash
-//     auto-detect stalls after a single segment on real-device mic input.
-//   - No source transcript: Live Flash only exposes translation. Drop dual-panel
-//     source side when this engine is active.
+//   - Server-side turn detection; one response spans a whole speech turn.
+//   - Text-only output (`output_modalities`). `voice` must still be a valid
+//     preset — the session default "Chelsie" errors out on the first turn.
+//   - Source language optional: omitted → model auto-detects.
+//   - Source transcript is free and streamed alongside the translation.
 //
-// Event mapping (verified via mobile probe 2026-05-25):
-//   response.text.text  → Transcript(is_final=false, text=committed+stash)
-//   response.text.done  → Transcript(is_final=true,  text=final)
+// Event mapping (qwen3.8 — deltas, not snapshots):
+//   conversation.item.input_audio_transcription.delta → appended to source buffer
+//   response.text.delta → appended; Transcript(is_final=false, text=pending)
+//   response.text.done  → Transcript(is_final=true, text=rest of turn, source)
+//   A long turn (continuous lecture) is cut into finals at sentence ends so
+//   captions and the session log don't wait for the speaker to pause.
 //   error               → Error
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
@@ -30,13 +32,17 @@ use tauri::State;
 use tokio::sync::mpsc;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
+const QWEN_REALTIME_HOST: &str = "dashscope.aliyuncs.com";
 const QWEN_REALTIME_URL: &str =
-    "wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime?model=qwen3-livetranslate-flash-realtime";
+    "wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3.8-livetranslate-flash-realtime";
+/// Pending translation at least this many chars that ends a sentence is
+/// emitted as a final segment without waiting for the turn to end.
+const SENTENCE_CUT_CHARS: usize = 60;
 
 #[derive(Debug, Deserialize)]
 pub struct QwenRealtimeConfig {
     pub api_key: String,
-    /// BCP-47-ish code (e.g. "en", "ja"). "auto" or empty → fallback "en".
+    /// BCP-47-ish code (e.g. "en", "ja"). "auto" or empty → model auto-detects.
     pub source_language: String,
     /// BCP-47-ish code (e.g. "vi"). Sent as `translation.language`.
     pub target_language: String,
@@ -52,6 +58,8 @@ pub enum QwenEvent {
     Transcript {
         text: String,
         is_final: bool,
+        /// Source-language text heard since the previous final (finals only).
+        source: Option<String>,
     },
     Error {
         code: String,
@@ -154,19 +162,7 @@ async fn run_session(
     mut stop_rx: mpsc::UnboundedReceiver<()>,
     event_ch: Channel<QwenEvent>,
 ) -> Result<(), String> {
-    let request = Request::builder()
-        .uri(QWEN_REALTIME_URL)
-        .header("Authorization", format!("Bearer {}", cfg.api_key))
-        .header("Host", "dashscope-intl.aliyuncs.com")
-        .header("Connection", "Upgrade")
-        .header("Upgrade", "websocket")
-        .header("Sec-WebSocket-Version", "13")
-        .header(
-            "Sec-WebSocket-Key",
-            tokio_tungstenite::tungstenite::handshake::client::generate_key(),
-        )
-        .body(())
-        .map_err(|e| format!("build request: {}", e))?;
+    let request = build_request(&cfg.api_key)?;
 
     let (ws_stream, _) = connect_async(request)
         .await
@@ -185,10 +181,7 @@ async fn run_session(
         message: None,
     });
 
-    // Guard: response.text.done can fire twice for one response when both text
-    // and audio_transcript streams complete. With modalities=["text"] this
-    // shouldn't happen, but keep the guard — cheap insurance, matches mobile.
-    let mut last_done_response_id: Option<String> = None;
+    let mut turn = Turn::default();
 
     loop {
         tokio::select! {
@@ -213,7 +206,9 @@ async fn run_session(
             msg = ws_stream.next() => {
                 match msg {
                     Some(Ok(Message::Text(text))) => {
-                        handle_server_event(&text, &event_ch, &mut last_done_response_id);
+                        for evt in turn.handle(&text) {
+                            let _ = event_ch.send(evt);
+                        }
                     }
                     Some(Ok(Message::Binary(_))) => {}
                     Some(Ok(Message::Close(frame))) => {
@@ -234,23 +229,32 @@ async fn run_session(
     Ok(())
 }
 
-fn build_session_update(cfg: &QwenRealtimeConfig) -> String {
-    // Live Flash rejects "auto" for source. Empty / "auto" → "en" fallback
-    // (mirrors mobile client onopen handler).
-    let source = if cfg.source_language.is_empty() || cfg.source_language == "auto" {
-        "en"
-    } else {
-        cfg.source_language.as_str()
-    };
+fn build_request(api_key: &str) -> Result<Request<()>, String> {
+    Request::builder()
+        .uri(QWEN_REALTIME_URL)
+        .header("Authorization", format!("Bearer {}", api_key))
+        .header("Host", QWEN_REALTIME_HOST)
+        .header("Connection", "Upgrade")
+        .header("Upgrade", "websocket")
+        .header("Sec-WebSocket-Version", "13")
+        .header(
+            "Sec-WebSocket-Key",
+            tokio_tungstenite::tungstenite::handshake::client::generate_key(),
+        )
+        .body(())
+        .map_err(|e| format!("build request: {}", e))
+}
 
-    let session = serde_json::json!({
-        "modalities": ["text"],
-        "input_audio_format": "pcm",
-        "input_audio_transcription": { "language": source },
+fn build_session_update(cfg: &QwenRealtimeConfig) -> String {
+    let mut session = serde_json::json!({
+        "output_modalities": ["text"],
+        "voice": "Tina",
         "translation": { "language": cfg.target_language },
-        // VAD is server-side — manual commits rejected on Live Flash.
-        "turn_detection": serde_json::Value::Null,
     });
+    let source = cfg.source_language.trim();
+    if !source.is_empty() && source != "auto" {
+        session["input_audio_transcription"] = serde_json::json!({ "language": source });
+    }
 
     serde_json::json!({
         "type": "session.update",
@@ -259,84 +263,192 @@ fn build_session_update(cfg: &QwenRealtimeConfig) -> String {
     .to_string()
 }
 
-fn handle_server_event(
-    text: &str,
-    event_ch: &Channel<QwenEvent>,
-    last_done_response_id: &mut Option<String>,
-) {
-    let value: serde_json::Value = match serde_json::from_str(text) {
-        Ok(v) => v,
-        Err(_) => return,
-    };
+/// Accumulates qwen3.8 delta events for the current speech turn.
+#[derive(Default)]
+struct Turn {
+    /// Source-language text not yet attached to a final segment.
+    source: String,
+    /// Translation text not yet emitted as final.
+    pending: String,
+    /// Translation of the current response already emitted as finals.
+    emitted: String,
+}
 
-    let evt_type = match value.get("type").and_then(|v| v.as_str()) {
-        Some(t) => t,
-        None => return,
-    };
-
-    eprintln!("[qwen-livetranslate] event: {}", evt_type);
-
-    match evt_type {
-        "session.created" | "session.updated" | "response.created" | "response.done" => {}
-
-        "response.text.text" => {
-            // Live Flash streams via text (committed) + stash (pending).
-            // Full provisional snapshot = text + stash. Emit on every tick.
-            let committed = value.get("text").and_then(|v| v.as_str()).unwrap_or("");
-            let stash = value.get("stash").and_then(|v| v.as_str()).unwrap_or("");
-            let snapshot = format!("{}{}", committed, stash);
-            if !snapshot.is_empty() {
-                let _ = event_ch.send(QwenEvent::Transcript {
-                    text: snapshot,
-                    is_final: false,
-                });
-            }
+impl Turn {
+    fn final_segment(&mut self, text: String) -> QwenEvent {
+        let source = std::mem::take(&mut self.source).trim().to_string();
+        QwenEvent::Transcript {
+            text,
+            is_final: true,
+            source: (!source.is_empty()).then_some(source),
         }
+    }
 
-        "response.text.done" => {
-            let response_id = value
-                .get("response_id")
-                .and_then(|v| v.as_str())
-                .or_else(|| value.get("item_id").and_then(|v| v.as_str()))
-                .map(|s| s.to_string());
+    fn handle(&mut self, text: &str) -> Vec<QwenEvent> {
+        let value: serde_json::Value = match serde_json::from_str(text) {
+            Ok(v) => v,
+            Err(_) => return vec![],
+        };
+        let evt_type = value.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        let field = |name: &str| value.get(name).and_then(|v| v.as_str()).unwrap_or("").to_string();
 
-            if let (Some(rid), Some(last)) = (response_id.as_ref(), last_done_response_id.as_ref())
-            {
-                if rid == last {
-                    return;
-                }
+        match evt_type {
+            "conversation.item.input_audio_transcription.delta" => {
+                self.source.push_str(&field("delta"));
+                vec![]
             }
-            *last_done_response_id = response_id;
 
-            let t = value.get("text").and_then(|v| v.as_str());
-            if let Some(t) = t {
+            "response.text.delta" => {
+                self.pending.push_str(&field("delta"));
+                let ends_sentence = self
+                    .pending
+                    .trim_end()
+                    .ends_with(['。', '！', '？', '.', '!', '?']);
+                if ends_sentence && self.pending.chars().count() >= SENTENCE_CUT_CHARS {
+                    let seg = std::mem::take(&mut self.pending);
+                    self.emitted.push_str(&seg);
+                    return vec![self.final_segment(seg)];
+                }
+                if self.pending.is_empty() {
+                    return vec![];
+                }
+                vec![QwenEvent::Transcript {
+                    text: self.pending.clone(),
+                    is_final: false,
+                    source: None,
+                }]
+            }
+
+            "response.text.done" => {
+                // `text` is the whole turn; drop what was already cut off.
+                let full = field("text");
+                let rest = match full.strip_prefix(self.emitted.as_str()) {
+                    Some(r) if !full.is_empty() => r.to_string(),
+                    _ => std::mem::take(&mut self.pending),
+                };
+                self.pending.clear();
+                self.emitted.clear();
+                let rest = rest.trim().to_string();
+                if rest.is_empty() {
+                    return vec![];
+                }
                 eprintln!(
                     "[qwen-livetranslate] DONE: {}",
-                    &t.chars().take(120).collect::<String>()
+                    rest.chars().take(120).collect::<String>()
                 );
-                let _ = event_ch.send(QwenEvent::Transcript {
-                    text: t.into(),
-                    is_final: true,
-                });
+                vec![self.final_segment(rest)]
             }
-        }
 
-        "error" => {
-            let code = value
-                .get("error")
-                .and_then(|e| e.get("code"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown")
-                .to_string();
-            let msg = value
-                .get("error")
-                .and_then(|e| e.get("message"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let _ = event_ch.send(QwenEvent::Error { code, message: msg });
-        }
+            "error" => {
+                let err = value.get("error");
+                let get = |k: &str| {
+                    err.and_then(|e| e.get(k))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string()
+                };
+                let code = get("code");
+                vec![QwenEvent::Error {
+                    code: if code.is_empty() { "unknown".into() } else { code },
+                    message: get("message"),
+                }]
+            }
 
-        _ => {}
+            _ => vec![],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn feed(turn: &mut Turn, events: &[serde_json::Value]) -> Vec<QwenEvent> {
+        events.iter().flat_map(|e| turn.handle(&e.to_string())).collect()
+    }
+
+    fn finals(out: &[QwenEvent]) -> Vec<(String, Option<String>)> {
+        out.iter()
+            .filter_map(|e| match e {
+                QwenEvent::Transcript { text, is_final: true, source } => Some((text.clone(), source.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn short_turn_emits_one_final_with_source() {
+        let mut t = Turn::default();
+        let out = feed(&mut t, &[
+            serde_json::json!({"type": "conversation.item.input_audio_transcription.delta", "delta": "Next week "}),
+            serde_json::json!({"type": "response.text.delta", "delta": "下周，"}),
+            serde_json::json!({"type": "conversation.item.input_audio_transcription.delta", "delta": "we prove it."}),
+            serde_json::json!({"type": "response.text.delta", "delta": "我们证明它。"}),
+            serde_json::json!({"type": "response.text.done", "text": "下周，我们证明它。"}),
+        ]);
+        assert_eq!(finals(&out), vec![("下周，我们证明它。".into(), Some("Next week we prove it.".into()))]);
+    }
+
+    #[test]
+    fn long_turn_is_cut_at_sentence_end_and_done_keeps_only_the_rest() {
+        let mut t = Turn::default();
+        let long = "导数用来衡量函数变化的快慢".repeat(5) + "。";
+        let out = feed(&mut t, &[
+            serde_json::json!({"type": "response.text.delta", "delta": long}),
+            serde_json::json!({"type": "response.text.delta", "delta": "下周证明中值定理。"}),
+            serde_json::json!({"type": "response.text.done", "text": format!("{}下周证明中值定理。", long)}),
+        ]);
+        let texts: Vec<String> = finals(&out).into_iter().map(|(t, _)| t).collect();
+        assert_eq!(texts, vec![long, "下周证明中值定理。".to_string()]);
+    }
+
+    #[test]
+    fn empty_turn_emits_nothing() {
+        let mut t = Turn::default();
+        let out = feed(&mut t, &[serde_json::json!({"type": "response.text.done", "text": ""})]);
+        assert!(finals(&out).is_empty());
+    }
+
+    #[test]
+    fn auto_source_is_omitted_from_session_update() {
+        let cfg = |src: &str| QwenRealtimeConfig {
+            api_key: "k".into(),
+            source_language: src.into(),
+            target_language: "zh".into(),
+        };
+        assert!(!build_session_update(&cfg("auto")).contains("input_audio_transcription"));
+        assert!(build_session_update(&cfg("en")).contains(r#""language":"en""#));
+    }
+
+    /// Real-service smoke test (skipped by default):
+    /// QWEN_API_KEY=… QWEN_TEST_WAV=english-16k-mono.wav cargo test --lib qwen_live -- --ignored
+    #[tokio::test]
+    #[ignore]
+    async fn qwen_live_translates_english_wav() {
+        let key = std::env::var("QWEN_API_KEY").expect("QWEN_API_KEY");
+        let wav = std::fs::read(std::env::var("QWEN_TEST_WAV").expect("QWEN_TEST_WAV")).unwrap();
+        let cfg = QwenRealtimeConfig { api_key: key.clone(), source_language: "en".into(), target_language: "zh".into() };
+        let (ws, _) = connect_async(build_request(&key).unwrap()).await.unwrap();
+        let (mut sink, mut stream) = ws.split();
+        sink.send(Message::Text(build_session_update(&cfg).into())).await.unwrap();
+        for chunk in wav[44..].chunks(3200) {
+            let evt = serde_json::json!({"type": "input_audio_buffer.append", "audio": B64.encode(chunk)});
+            sink.send(Message::Text(evt.to_string().into())).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        sink.send(Message::Text(r#"{"type":"session.finish"}"#.into())).await.unwrap();
+
+        let mut turn = Turn::default();
+        let mut out = vec![];
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(40);
+        while let Ok(Some(Ok(Message::Text(t)))) = tokio::time::timeout_at(deadline, stream.next()).await {
+            if t.contains("session.finished") { break; }
+            if t.contains("\"error\"") { panic!("server error: {}", t); }
+            out.extend(turn.handle(&t));
+        }
+        let got = finals(&out);
+        for (text, source) in &got { println!("FINAL {:?} <- {:?}", text, source); }
+        assert!(got.iter().any(|(t, _)| t.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))));
+        assert!(got.iter().any(|(_, s)| s.is_some()));
     }
 }

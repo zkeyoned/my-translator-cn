@@ -1,8 +1,9 @@
 // Qwen LiveTranslate Flash realtime client (via Tauri Rust backend).
 // Mirrors my-translator-mobile's QwenRealtimeClient (text-only, server-VAD).
 //
-// IMPORTANT: provisional events carry the full text snapshot (committed +
-// stash) — assign, do NOT concatenate. Live Flash does not emit deltas.
+// IMPORTANT: provisional events carry the full pending snapshot (the Rust
+// backend accumulates qwen3.8 deltas) — assign, do NOT concatenate.
+// Final events also carry the source-language text heard since the last final.
 
 const { invoke, Channel } = window.__TAURI__.core;
 
@@ -77,10 +78,9 @@ export class QwenRealtimeClient {
             case 'transcript':
                 if (evt.is_final) {
                     this._provisionalBuffer = '';
-                    // Live Flash exposes only translation — no source side.
-                    this.onSegment('', evt.text);
+                    this.onSegment(evt.source || '', evt.text);
                 } else {
-                    // Full snapshot (committed + stash). Assign, don't concat.
+                    // Full pending snapshot. Assign, don't concat.
                     this._provisionalBuffer = evt.text;
                     this.onProvisional(this._provisionalBuffer);
                 }

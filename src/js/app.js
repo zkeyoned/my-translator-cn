@@ -2076,7 +2076,7 @@ class App {
             soniox: 'Cloud · 70+ languages · ~$0.12/hr',
             local: 'Offline · free · ~3–4s delay',
             openai: 'Cloud · 13 languages · text-only captions',
-            qwen: 'Cloud · 60+ languages · text-only · free preview · pick a source language',
+            qwen: '云端 · 60 多种语言 · 原文＋译文 · 阿里云百炼北京地域 · 约 ¥2／小时',
         };
         if (hintSoniox) {
             hintSoniox.textContent = ENGINE_HINTS[mode] || '';
@@ -2522,9 +2522,8 @@ class App {
         this._updateStatus('connecting');
         const { QwenRealtimeClient } = await import('./qwen-realtime-client.js');
 
-        // Live Flash is translation-only (no source transcript). Force the
-        // single-panel translation view; dual-panel would render an empty
-        // source column.
+        // qwen3.8 streams the source transcript too, but only per finished
+        // segment — keep the single-panel view, which renders translation live.
         this.transcriptUI.provider = 'qwen';
 
         this.qwenClient = new QwenRealtimeClient();
@@ -2537,8 +2536,9 @@ class App {
             this.transcriptUI.setProvisional(text, null, null);
         };
         this.qwenClient.onSegment = (sourceText, translatedText) => {
+            if (sourceText) this.transcriptUI.addOriginal(sourceText, null, null);
             this.transcriptUI.addTranslation(translatedText);
-            sessionStore.addSegment('', translatedText || '');
+            sessionStore.addSegment(sourceText || '', translatedText || '');
             this.transcriptUI.clearProvisional();
         };
         this.qwenClient.onError = (code, msg) => {
