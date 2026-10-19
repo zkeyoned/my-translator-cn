@@ -12,6 +12,10 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 const ENDPOINT: &str = "wss://stt-rt.soniox.com/transcribe-websocket";
+/// Soniox answers every ~1 s while audio flows (token-less frames during silence).
+/// Audio going out for this long with nothing coming back means the stream is dead
+/// even though TCP still looks open: surface it as 1006 so the client reconnects.
+const STALL_AFTER: Duration = Duration::from_secs(25);
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SocketEvent {
@@ -42,14 +46,27 @@ async fn run_socket(
     super::speech_diagnostics::trace("socket_open", 1, 0, 0);
     let mut sent = 0u64;
     let mut received = 0u64;
+    let mut last_rx = tokio::time::Instant::now();
+    let mut last_audio_tx: Option<tokio::time::Instant> = None;
+    let mut watchdog = tokio::time::interval(Duration::from_secs(5));
     loop {
         tokio::select! {
+            _ = watchdog.tick() => {
+                let audio_flowing = last_audio_tx.map(|t| t.elapsed() < Duration::from_secs(5)).unwrap_or(false);
+                if audio_flowing && last_rx.elapsed() > STALL_AFTER {
+                    super::speech_diagnostics::trace_note("stall", sent, received, &format!("soniox: {}s without any server frame while audio is being sent", last_rx.elapsed().as_secs()));
+                    return Err(format!("翻译服务 {} 秒没有响应", last_rx.elapsed().as_secs()));
+                }
+            }
             _ = stop.recv() => {
                 let _ = tokio::time::timeout(Duration::from_secs(1), sink.close()).await;
                 return Ok(());
             }
             Some(message) = rx.recv() => {
                 sent += 1;
+                if matches!(&message, Message::Binary(d) if !d.is_empty()) {
+                    last_audio_tx = Some(tokio::time::Instant::now());
+                }
                 if sent <= 4 || sent % 50 == 0 {
                     match &message {
                         Message::Binary(data) => super::speech_diagnostics::trace("socket_audio", sent, data.len() as u64, super::speech_diagnostics::peak(data)),
@@ -63,6 +80,7 @@ async fn run_socket(
             message = stream.next() => match message {
                 Some(Ok(Message::Text(data))) => {
                     received += 1;
+                    last_rx = tokio::time::Instant::now();
                     if received <= 3 || received % 20 == 0 {
                         let count = serde_json::from_str::<serde_json::Value>(&data).ok().and_then(|v| v["tokens"].as_array().map(|a| a.len())).unwrap_or(0);
                         super::speech_diagnostics::trace("socket_response", received, count as u64, 0);
@@ -70,15 +88,15 @@ async fn run_socket(
                     emit(SocketEvent::Message { data: data.to_string() });
                 },
                 Some(Ok(Message::Close(frame))) => {
-                    emit(SocketEvent::Closed {
-                        code: frame.as_ref().map(|f| u16::from(f.code)).unwrap_or(1000),
-                        reason: frame.map(|f| f.reason.to_string()).unwrap_or_default(),
-                    });
+                    let code = frame.as_ref().map(|f| u16::from(f.code)).unwrap_or(1000);
+                    let reason = frame.map(|f| f.reason.to_string()).unwrap_or_default();
+                    super::speech_diagnostics::trace_note("socket_close", sent, received, &format!("soniox server close code={code} reason={reason}"));
+                    emit(SocketEvent::Closed { code, reason });
                     return Ok(());
                 }
                 Some(Err(e)) => return Err(format!("翻译连接中断：{e}")),
                 None => return Err("翻译连接已断开".into()),
-                _ => {}
+                Some(Ok(_)) => { last_rx = tokio::time::Instant::now(); }
             }
         }
     }
@@ -106,6 +124,7 @@ pub fn soniox_socket_open(
         })
         .await
         {
+            super::speech_diagnostics::trace_note("socket_error", 0, 0, &format!("soniox transport error: {reason}"));
             let _ = on_event.send(SocketEvent::Closed { code: 1006, reason });
         }
         if let Ok(mut map) = sessions.lock() {

@@ -26,7 +26,8 @@ use futures_util::{SinkExt, StreamExt};
 use http::Request;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tauri::ipc::Channel;
 use tauri::State;
 use tokio::sync::mpsc;
@@ -38,6 +39,15 @@ const QWEN_REALTIME_URL: &str =
 /// Pending translation at least this many chars that ends a sentence is
 /// emitted as a final segment without waiting for the turn to end.
 const SENTENCE_CUT_CHARS: usize = 60;
+/// WebSocket handshake budget. Without it a black-holed connect hangs forever and
+/// the UI keeps saying "connecting".
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
+/// Stall watchdog: the server emits events (VAD, transcription deltas) while speech
+/// flows in. Audible audio for this long without a single server event means the
+/// stream is dead although TCP looks open: end the session so the client reconnects.
+const STALL_AFTER: Duration = Duration::from_secs(45);
+/// Batch peak (16-bit) above which a 200 ms batch counts as "audible".
+const LOUD_PEAK: u64 = 600;
 
 #[derive(Debug, Deserialize)]
 pub struct QwenRealtimeConfig {
@@ -81,7 +91,7 @@ struct Session {
 
 #[derive(Default)]
 pub struct QwenState {
-    sessions: Mutex<HashMap<u64, Session>>,
+    sessions: Arc<Mutex<HashMap<u64, Session>>>,
     next_id: Mutex<u64>,
 }
 
@@ -108,6 +118,7 @@ pub async fn qwen_realtime_start(
     state.sessions.lock().unwrap().insert(session_id, session);
 
     let event_ch = on_event.clone();
+    let sessions = state.sessions.clone();
 
     tokio::spawn(async move {
         let _ = event_ch.send(QwenEvent::Status {
@@ -115,16 +126,30 @@ pub async fn qwen_realtime_start(
             message: None,
         });
 
-        if let Err(e) = run_session(config, audio_rx, stop_rx, event_ch.clone()).await {
-            let _ = event_ch.send(QwenEvent::Error {
-                code: "session_failed".into(),
-                message: e,
-            });
+        let result = run_session(config, audio_rx, stop_rx, event_ch.clone()).await;
+
+        // A finished session must leave the registry: a leaked entry keeps the
+        // audio sender alive and later audio is silently swallowed by a dead task.
+        if let Ok(mut map) = sessions.lock() {
+            map.remove(&session_id);
         }
 
-        let _ = event_ch.send(QwenEvent::Closed {
-            reason: "session_ended".into(),
-        });
+        // Exactly ONE Closed per session. (Two used to be sent - one with the real
+        // reason, one "session_ended" - and the client reconnected twice, leaking a
+        // live session on every drop until the account hit its connection limit.)
+        let reason = match result {
+            Ok(reason) => reason,
+            Err(e) => {
+                super::speech_diagnostics::trace_note("socket_error", 0, 0, &format!("qwen session failed: {e}"));
+                let _ = event_ch.send(QwenEvent::Error {
+                    code: "session_failed".into(),
+                    message: e.clone(),
+                });
+                format!("error: {e}")
+            }
+        };
+        super::speech_diagnostics::trace_note("socket_close", 0, 0, &format!("qwen session ended: {reason}"));
+        let _ = event_ch.send(QwenEvent::Closed { reason });
     });
 
     Ok(session_id)
@@ -165,12 +190,16 @@ async fn run_session(
     mut audio_rx: mpsc::UnboundedReceiver<Vec<u8>>,
     mut stop_rx: mpsc::UnboundedReceiver<()>,
     event_ch: Channel<QwenEvent>,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let request = build_request(&cfg.api_key)?;
 
-    let (ws_stream, _) = connect_async(request)
-        .await
-        .map_err(|e| format!("websocket connect: {}", e))?;
+    let connection = tokio::select! {
+        _ = stop_rx.recv() => return Ok("client_stop".into()),
+        result = tokio::time::timeout(CONNECT_TIMEOUT, connect_async(request)) => result
+            .map_err(|_| "websocket connect timed out".to_string())?
+            .map_err(|e| format!("websocket connect: {}", e))?,
+    };
+    let (ws_stream, _) = connection;
 
     let (mut ws_sink, mut ws_stream) = ws_stream.split();
 
@@ -180,12 +209,18 @@ async fn run_session(
         .await
         .map_err(|e| format!("send session.update: {}", e))?;
 
+    super::speech_diagnostics::trace_note("socket_open", 1, 0, "qwen websocket open");
     let _ = event_ch.send(QwenEvent::Status {
         state: "ready".into(),
         message: None,
     });
 
     let mut turn = Turn::default();
+    let mut sent_batches = 0u64;
+    let mut events_seen = 0u64;
+    let mut last_event = tokio::time::Instant::now();
+    let (mut loud, mut batches) = (0u32, 0u32);
+    let mut watchdog = tokio::time::interval(Duration::from_secs(5));
 
     loop {
         tokio::select! {
@@ -193,10 +228,17 @@ async fn run_session(
 
             _ = stop_rx.recv() => {
                 let _ = ws_sink.send(Message::Close(None)).await;
-                break;
+                return Ok("client_stop".into());
             }
 
             Some(pcm) = audio_rx.recv() => {
+                sent_batches += 1;
+                batches = batches.saturating_add(1);
+                let peak = super::speech_diagnostics::peak(&pcm);
+                if peak >= LOUD_PEAK { loud = loud.saturating_add(1); }
+                if sent_batches <= 3 || sent_batches % 50 == 0 {
+                    super::speech_diagnostics::trace("socket_audio", sent_batches, pcm.len() as u64, peak);
+                }
                 let b64 = B64.encode(&pcm);
                 let evt = serde_json::json!({
                     "type": "input_audio_buffer.append",
@@ -207,10 +249,25 @@ async fn run_session(
                 }
             }
 
+            _ = watchdog.tick() => {
+                let silent_for = last_event.elapsed();
+                if silent_for > STALL_AFTER && loud >= 40 && loud * 100 >= batches * 30 {
+                    super::speech_diagnostics::trace_note("stall", sent_batches, events_seen, &format!("qwen: {}s without a server event while audible audio is being sent", silent_for.as_secs()));
+                    return Err(format!("qwen stalled: no server event for {}s while audio is flowing", silent_for.as_secs()));
+                }
+            }
+
             msg = ws_stream.next() => {
                 match msg {
                     Some(Ok(Message::Text(text))) => {
+                        events_seen += 1;
+                        last_event = tokio::time::Instant::now();
+                        loud = 0;
+                        batches = 0;
                         for evt in turn.handle(&text) {
+                            if let QwenEvent::Error { code, message } = &evt {
+                                super::speech_diagnostics::trace_note("socket_error", events_seen, 0, &format!("qwen server error {code}: {message}"));
+                            }
                             let _ = event_ch.send(evt);
                         }
                     }
@@ -219,18 +276,15 @@ async fn run_session(
                         let reason = frame
                             .map(|f| format!("{}: {}", f.code, f.reason))
                             .unwrap_or_else(|| "remote_close".into());
-                        let _ = event_ch.send(QwenEvent::Closed { reason });
-                        break;
+                        return Ok(format!("server close {reason}"));
                     }
                     Some(Ok(_)) => {}
                     Some(Err(e)) => return Err(format!("ws error: {}", e)),
-                    None => break,
+                    None => return Ok("stream ended without close frame".into()),
                 }
             }
         }
     }
-
-    Ok(())
 }
 
 fn build_request(api_key: &str) -> Result<Request<()>, String> {

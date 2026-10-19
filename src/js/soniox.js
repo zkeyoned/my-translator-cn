@@ -1,4 +1,5 @@
 import { createSonioxSocket } from './soniox-socket.js';
+import { diag } from './diag.js';
 /**
  * Soniox WebSocket Client
  * Connects directly to wss://stt-rt.soniox.com/transcribe-websocket
@@ -16,9 +17,18 @@ import { createSonioxSocket } from './soniox-socket.js';
 
 const SONIOX_ENDPOINT = 'wss://stt-rt.soniox.com/transcribe-websocket';
 
-// Reconnect settings
-const MAX_RECONNECT = 3;
+// Reconnect settings. Soniox sessions end early on purpose now and then (docs, 2026:
+// "best-effort", 503 "Cannot continue request" => start a new request at once), so a
+// drop must be routine: exponential backoff 2 s .. 30 s, give up after 12 consecutive
+// failures (about 4 minutes). A connection that stayed up >= 20 s resets the count.
+const MAX_RECONNECT = 12;
 const RECONNECT_DELAY_MS = 2000;
+const RECONNECT_MAX_DELAY_MS = 30000;
+const HEALTHY_AFTER_MS = 20000;
+// Audio produced while there is no open socket (between drop and reconnect): ~10 s.
+const MAX_BUFFERED_BATCHES = 50;
+// A failed 3-minute seamless reset must not hurt the healthy old socket; retry later.
+const RESET_RETRY_MS = 30000;
 
 // Session reset: 3 minutes
 const SESSION_DURATION_MS = 3 * 60 * 1000;
@@ -42,6 +52,10 @@ export class SonioxClient {
         this._intentionalDisconnect = false;
         this._sessionTimer = null;
         this._keepaliveTimer = null;
+        this._resetRetryTimer = null;
+        this._openedAt = 0;
+        this._audioBuffer = [];
+        this._fatal = false;
         this._recentTranslations = []; // Rolling buffer of recent translations
 
         // Callbacks
@@ -63,6 +77,10 @@ export class SonioxClient {
         this._intentionalDisconnect = false;
         this._reconnectAttempts = 0;
         this._recentTranslations = [];
+        this._audioBuffer = [];
+        this._fatal = false;
+        clearTimeout(this._reconnectTimer);
+        clearTimeout(this._resetRetryTimer);
 
         if (!apiKey) {
             this._setStatus('error');
@@ -99,14 +117,20 @@ export class SonioxClient {
             newWs._isOld = true;
             newWs.close();
             this._pendingWs = null;
-            this._setStatus('error');
-            this.onError?.('翻译连接超时，请检查网络后重新开始。');
+            diag('socket_error', 0, 0, 'soniox connect timeout (12s)');
+            if (this.ws) {
+                // Seamless reset only: the old socket is still fine, keep using it.
+                this._scheduleResetRetry('connect timeout');
+            } else {
+                this._tryReconnect('Connect timeout');
+            }
         }, 12000);
 
         newWs.onopen = () => {
             if (this._intentionalDisconnect || newWs._isOld) { newWs.close(); return; }
             clearTimeout(this._connectTimer);
             this._pendingWs = null;
+            newWs._opened = true;
             console.log('[Soniox] WebSocket OPEN');
 
             // Build config message
@@ -175,9 +199,16 @@ export class SonioxClient {
             // Switch to new WS
             this.ws = newWs;
             this.isConnected = true;
-            this._reconnectAttempts = 0;
+            this._openedAt = Date.now();
             this._setStatus('connected');
             console.log('[Soniox] Connected and config sent');
+
+            // Audio that piled up while we were reconnecting goes first, in order.
+            if (this._audioBuffer.length) {
+                const pending = this._audioBuffer.splice(0);
+                diag('reconnect', pending.length, 0, `soniox reconnected; replaying ${pending.length} buffered batches`);
+                for (const chunk of pending) newWs.send(chunk);
+            }
 
             // Start session timer & keepalive
             this._startSessionTimer();
@@ -192,7 +223,7 @@ export class SonioxClient {
                 const data = JSON.parse(event.data);
 
                 if (data.error_code) {
-                    this._handleApiError(data);
+                    this._handleApiError(data, newWs);
                     return;
                 }
 
@@ -207,7 +238,7 @@ export class SonioxClient {
         newWs.onerror = (event) => {
             if (newWs._isOld) return;
             console.error('[Soniox] WebSocket ERROR:', event);
-            this.onError?.('WebSocket error occurred');
+            diag('socket_error', 0, 0, 'soniox websocket error event');
         };
 
         newWs.onclose = (event) => {
@@ -222,32 +253,33 @@ export class SonioxClient {
                 this._pendingWs = null;
             }
             console.log('[Soniox] WebSocket CLOSED, code:', event.code, 'reason:', event.reason, 'wasClean:', event.wasClean);
-            this.isConnected = false;
+            diag('socket_close', event.code, 0, `soniox ${newWs._opened ? 'open' : 'never-opened'} socket closed: ${event.reason || ''}`);
 
-            // Only null out ws if this is the current one
-            if (this.ws === newWs) {
-                this.ws = null;
+            // A seamless-reset socket that never opened: the current socket is still
+            // healthy, so this is not a disconnect.
+            if (!newWs._opened && this.ws && this.ws !== newWs && this.ws.readyState === 1) {
+                this._scheduleResetRetry(`reset socket closed code=${event.code}`);
+                return;
             }
+
+            // Only the current socket's death is a disconnect.
+            if (this.ws && this.ws !== newWs) return;
+            this.isConnected = false;
+            if (this.ws === newWs) this.ws = null;
 
             if (this._intentionalDisconnect) {
                 this._setStatus('disconnected');
                 return;
             }
+            // _handleApiError already decided (reconnect scheduled or fatal).
+            if (this._fatal || this._reconnectTimer) return;
 
-            // Handle close codes
-            if (event.code === 1000) {
-                this._setStatus('disconnected');
-            } else if (event.code === 1006) {
-                this._tryReconnect('Connection lost unexpectedly');
-            } else if (event.code === 4001 || event.code === 4003) {
-                this._setStatus('error');
-                this.onError?.('Invalid API key. Please check your key in Settings.');
-            } else if (event.code === 4029) {
-                this._setStatus('error');
-                this.onError?.('Rate limit exceeded. Please wait and try again.');
+            // Terminal: bad key / subscription. Everything else is retried - including
+            // a "clean" 1000 we did not ask for (server-side session end).
+            if (event.code === 4001 || event.code === 4003) {
+                this._fail('Invalid API key. Please check your key in Settings.');
             } else if (event.code === 4002) {
-                this._setStatus('error');
-                this.onError?.('Subscription issue. Please check your Soniox account.');
+                this._fail('Subscription issue. Please check your Soniox account.');
             } else {
                 this._tryReconnect(`Connection closed (code: ${event.code})`);
             }
@@ -260,6 +292,10 @@ export class SonioxClient {
     sendAudio(pcmData) {
         if (this.ws?.readyState === WebSocket.OPEN) {
             this.ws.send(pcmData);
+        } else if (this._config && !this._intentionalDisconnect && !this._fatal) {
+            // No open socket (reconnecting): hold ~10 s of audio instead of dropping it.
+            this._audioBuffer.push(pcmData);
+            if (this._audioBuffer.length > MAX_BUFFERED_BATCHES) this._audioBuffer.shift();
         }
     }
 
@@ -270,6 +306,9 @@ export class SonioxClient {
         this._intentionalDisconnect = true;
         clearTimeout(this._connectTimer);
         clearTimeout(this._reconnectTimer);
+        clearTimeout(this._resetRetryTimer);
+        this._reconnectTimer = null;
+        this._audioBuffer = [];
         if (this._pendingWs) {
             this._pendingWs._isOld = true;
             this._pendingWs.close();
@@ -395,7 +434,9 @@ export class SonioxClient {
      * Audio capture continues uninterrupted
      */
     _seamlessReset() {
-        if (!this._config || this._intentionalDisconnect) return;
+        if (!this._config || this._intentionalDisconnect || this._fatal) return;
+        // A reconnect (or an earlier reset) is already in flight: do not stack another.
+        if (this._pendingWs || this._reconnectTimer || !this.ws) { this._startSessionTimer(); return; }
 
         console.log('[Soniox] ♻️ Seamless session reset (every 3 min)');
 
@@ -498,49 +539,87 @@ export class SonioxClient {
 
     // ─── Error Handling ──────────────────────────────────────
 
-    _handleApiError(data) {
+    _handleApiError(data, ws) {
         const code = data.error_code || 0;
         const message = data.error_message || 'Unknown API error';
 
         console.error('Soniox API error:', code, message);
+        diag('socket_error', code, 0, `soniox api error ${code} ${data.error_type || ''}: ${message}`);
 
-        if (code === 408) {
-            this._tryReconnect('Request timeout');
+        // A reset socket's error must not take down the healthy current one.
+        if (ws && !ws._opened && this.ws && this.ws !== ws) {
+            ws._isOld = true;
+            try { ws.close(); } catch { /* ignore */ }
+            this._scheduleResetRetry(`reset socket api error ${code}`);
             return;
         }
 
-        let userMessage = message;
-        if (code === 401) {
-            userMessage = 'API key 无效，请在设置里检查。';
-        } else if (code === 429) {
-            userMessage = '请求过于频繁，请稍后再试。';
-        } else if (code === 402) {
-            userMessage = '账户余额不足，请检查 Soniox 账户。';
-        } else if (code === 400) {
-            userMessage = `配置错误：${message}`;
+        // Permanent: configuration / credentials / money. Everything else is the
+        // service ending the stream early (503 "Cannot continue request", 413 max
+        // duration, 408 idle timeout, 429 limits, other 5xx): open a new request.
+        if (code === 401 || code === 402 || code === 403 || code === 400) {
+            let userMessage = message;
+            if (code === 401 || code === 403) userMessage = 'API key 无效，请在设置里检查。';
+            else if (code === 402) userMessage = '账户余额不足，请检查 Soniox 账户。';
+            else userMessage = `配置错误：${message}`;
+            this._fail(userMessage);
+            return;
         }
+        const rateLimited = code === 429;
+        if (ws) { ws._isOld = true; try { ws.close(); } catch { /* ignore */ } }
+        if (this.ws === ws) this.ws = null;
+        this.isConnected = false;
+        this._tryReconnect(`Soniox error ${code}`, rateLimited ? 10000 : 0);
+    }
 
+    // Terminal failure: surfaces as status 'error' (the app then ends the session).
+    _fail(userMessage) {
+        this._fatal = true;
+        clearTimeout(this._reconnectTimer);
+        this._reconnectTimer = null;
+        this._audioBuffer = [];
+        diag('reconnect_giveup', this._reconnectAttempts, 0, `soniox fatal: ${userMessage}`);
         this._setStatus('error');
         this.onError?.(userMessage);
     }
 
-    _tryReconnect(reason) {
+    _scheduleResetRetry(why) {
+        console.warn('[Soniox] seamless reset failed, keeping current socket:', why);
+        diag('reconnect', 0, RESET_RETRY_MS, `soniox seamless reset failed (${why}); retry in ${RESET_RETRY_MS / 1000}s`);
+        clearTimeout(this._resetRetryTimer);
+        this._resetRetryTimer = setTimeout(() => this._seamlessReset(), RESET_RETRY_MS);
+    }
+
+    _tryReconnect(reason, minDelay = 0) {
+        if (this._intentionalDisconnect || this._fatal) return;
+        if (this._reconnectTimer) return; // already scheduled (error frame + close both arrive)
+
+        // The previous connection lived long enough => this is a fresh incident.
+        if (this._openedAt && Date.now() - this._openedAt >= HEALTHY_AFTER_MS) this._reconnectAttempts = 0;
+        this._openedAt = 0;
+
         if (this._reconnectAttempts >= MAX_RECONNECT) {
-            this._setStatus('error');
-            this.onError?.(`${reason}. Reconnect failed after ${MAX_RECONNECT} attempts.`);
+            this._fail(`${reason}。连续重连 ${MAX_RECONNECT} 次仍失败，已停止；网络恢复后请重新点开始。`);
             return;
         }
 
         this._reconnectAttempts++;
-        const delay = RECONNECT_DELAY_MS * this._reconnectAttempts;
+        let delay = Math.min(RECONNECT_MAX_DELAY_MS, RECONNECT_DELAY_MS * 2 ** (this._reconnectAttempts - 1));
+        delay = Math.round(Math.max(delay, minDelay) * (0.85 + Math.random() * 0.3));
+        // The first retry after a long healthy connection is immediate: that is the
+        // documented "start a new request" case, and every second of delay loses speech.
+        if (this._reconnectAttempts === 1 && !minDelay) delay = Math.min(delay, 500);
 
         console.log(`Reconnecting (${this._reconnectAttempts}/${MAX_RECONNECT}) in ${delay}ms...`);
-        this._setStatus('connecting');
-        this.onError?.(`${reason}. Reconnecting (${this._reconnectAttempts}/${MAX_RECONNECT})...`);
+        diag('reconnect', this._reconnectAttempts, delay, `soniox: ${reason}`);
+        this._setStatus('reconnecting');
+        if (this._reconnectAttempts === 1 || this._reconnectAttempts % 4 === 0) {
+            this.onError?.(`连接中断（${reason}），正在重连（第 ${this._reconnectAttempts}/${MAX_RECONNECT} 次）…`);
+        }
 
-        clearTimeout(this._reconnectTimer);
         this._reconnectTimer = setTimeout(() => {
-            if (!this._intentionalDisconnect && this._config) {
+            this._reconnectTimer = null;
+            if (!this._intentionalDisconnect && !this._fatal && this._config) {
                 const carryover = this._getCarryoverContext();
                 this._doConnect(this._config, carryover);
             }

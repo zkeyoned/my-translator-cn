@@ -23,6 +23,8 @@ import { updater } from './updater.js';
 import { sessionStore } from './session-store.js';
 import { QWEN_LANGS } from './qwen-langs.js';
 import { initWordLookup } from './word-lookup.js';
+import { diag } from './diag.js';
+import { AudioHealth } from './audio-health.js';
 import { macConfirm, macPrompt } from './mac-dialog.js';
 import {
     initShell, setActivity, getActivity, setLiveBadge, bindMenu, initWindowModes,
@@ -31,6 +33,11 @@ import {
 
 const { invoke, Channel } = window.__TAURI__.core;
 const { getCurrentWindow } = window.__TAURI__.window;
+
+// Qwen realtime reconnect policy: exponential backoff (1.5 s .. 30 s), give up after
+// this many consecutive failed attempts (about 4 minutes). Aliyun limits
+// qwen3.8-livetranslate to 10 new sessions/min per account, so never reconnect hot.
+const QWEN_MAX_RECONNECT = 12;
 
 // Static fallback for Microsoft v2 voices when the live list endpoint is unreachable.
 const MS_VOICE_FALLBACK = [
@@ -400,7 +407,7 @@ class App {
         document.getElementById('btn-pause')?.addEventListener('click', async () => {
             if (this.isStarting || !this.isRunning) return;
             try {
-                await this.pause();
+                await this.pause('user_pause');
             } catch (err) {
                 console.error('[App] Pause error:', err);
                 this._showToast(`Error: ${err}`, 'error');
@@ -705,7 +712,7 @@ class App {
         sonioxClient.onStatusChange = (status) => {
             // Terminal network/API failures release capture and unlock retry.
             if (status === 'error' && this.isRunning && this.translationMode === 'soniox') {
-                this.pause().finally(() => this._updateStatus('error'));
+                this.pause('soniox_error').finally(() => this._updateStatus('error'));
             }
             this._updateStatus(status);
         };
@@ -1744,7 +1751,7 @@ class App {
         // Live synth cannot fire onAudioChunk into the Live context after the switch.
         // Panel visibility is owned by ui-shell; here we only hide the Live-only
         // toolbar controls (shared toolbar until the phase-2 consolidation).
-        if (this.isRunning) await this.pause();
+        if (this.isRunning) await this.pause('enter_read_mode');
         try { this._getActiveTTS().disconnect(); } catch { /* provider may be idle */ }
 
         this._readMode = 'read'; // legacy alias for getActivity()==='read' checks
@@ -1971,7 +1978,7 @@ class App {
         settingsManager.save({ audio_source: source });
 
         if (wasRunning) {
-            this.pause().then(() => {
+            this.pause('source_switch').then(() => {
                 this.currentSource = source;
                 this._updateSourceButtons();
                 this._showToast(`Switched to ${label}`, 'success');
@@ -2378,6 +2385,7 @@ class App {
         }
 
         this.isRunning = true;
+        diag('record_start', 0, 0, `engine=${this.translationMode} source=${this.currentSource}`);
         this._updateStartButton();
         this._hideEnginePicker();
         this._setEnginePillLocked(true);
@@ -2490,7 +2498,7 @@ class App {
             }, this.openAiOutputQueue);
         } catch (err) {
             this._showToast(`OpenAI connect failed: ${err}`, 'error');
-            await this.pause();
+            await this.pause('openai_connect_failed');
             return;
         }
 
@@ -2514,92 +2522,188 @@ class App {
         } catch (err) {
             console.error('Failed to start audio capture:', err);
             this._showToast(`Audio error: ${err}`, 'error');
-            await this.pause();
+            await this.pause('capture_start_failed');
         }
     }
 
     async _startQwenMode(settings) {
         this._updateStatus('connecting');
-        const { QwenRealtimeClient } = await import('./qwen-realtime-client.js');
-
         // qwen3.8 streams source and translation separately (like OpenAI), so
         // dual / sentence views work.
         this.transcriptUI.provider = 'qwen';
+        this._qwenFailStreak = 0;
+        this._qwenReadyAt = 0;
+        this._qwenLastError = '';
+        this._qwenBuffer = [];
+        clearTimeout(this._qwenRetryTimer);
 
-        this.qwenClient = new QwenRealtimeClient();
+        try {
+            await this._connectQwen(settings);
+        } catch (err) {
+            this._showToast(`Qwen connect failed: ${err}`, 'error');
+            await this.pause('qwen_connect_failed');
+            return;
+        }
 
-        this.qwenClient.onStatusChange = (state) => {
-            if (state === 'ready') this._updateStatus('connected');
-            else if (state === 'connecting') this._updateStatus('connecting');
+        try {
+            let audioBatchCount = 0;
+            await this._openCapture('Qwen', (bytes) => {
+                audioBatchCount++;
+                if (audioBatchCount <= 3 || audioBatchCount % 50 === 0) {
+                    console.log(`[Qwen capture] batch #${audioBatchCount}, size:`, bytes.length);
+                }
+                this._sendQwenAudio(bytes.buffer);
+            });
+            console.log('[Qwen] start_capture invoked OK');
+        } catch (err) {
+            console.error('Failed to start audio capture:', err);
+            this._showToast(`Audio error: ${err}`, 'error');
+            await this.pause('capture_start_failed');
+        }
+    }
+
+    // Open one Qwen realtime session and wire its handlers. Reconnects call this
+    // again WITHOUT touching the audio capture, so recording never restarts.
+    async _connectQwen(settings) {
+        const { QwenRealtimeClient } = await import('./qwen-realtime-client.js');
+        const client = new QwenRealtimeClient();
+        this.qwenClient = client;
+        const current = () => client === this.qwenClient;
+
+        client.onStatusChange = (state) => {
+            if (!current()) return;
+            if (state === 'ready') {
+                this._qwenReadyAt = Date.now();
+                this._updateStatus('connected');
+            } else if (state === 'connecting') {
+                this._updateStatus(this._qwenFailStreak > 0 ? 'reconnecting' : 'connecting');
+            }
         };
-        this.qwenClient.onProvisional = (text) => {
-            this.transcriptUI.setProvisional(text, null, null);
+        client.onProvisional = (text) => {
+            if (current()) this.transcriptUI.setProvisional(text, null, null);
         };
-        this.qwenClient.onSourceProvisional = (text) => {
-            this.transcriptUI.setSourceProvisional(text);
+        client.onSourceProvisional = (text) => {
+            if (current()) this.transcriptUI.setSourceProvisional(text);
         };
-        this.qwenClient.onSegment = (sourceText, translatedText) => {
+        client.onSegment = (sourceText, translatedText) => {
             if (sourceText) this.transcriptUI.addOriginal(sourceText, null, null);
             this.transcriptUI.addTranslation(translatedText);
             sessionStore.addSegment(sourceText || '', translatedText || '');
             this.transcriptUI.clearSourceProvisional();
             this.transcriptUI.clearProvisional();
         };
-        this.qwenClient.onError = (code, msg) => {
+        client.onError = (code, msg) => {
+            if (!current()) return;
             console.error('[Qwen Realtime]', code, msg);
-            this._showToast(`${code}: ${msg}`, 'error');
-            this._updateStatus('error');
+            this._qwenLastError = `${code}: ${msg}`;
+            // session_failed is followed by a close, which reconnects with backoff;
+            // do not flash a toast per attempt.
+            if (code !== 'session_failed') this._showToast(`${code}: ${msg}`, 'error');
         };
-        this.qwenClient.onClosed = (reason) => {
+        client.onClosed = (reason, intentional) => {
             console.warn('[Qwen Realtime] closed:', reason);
-            if (this.isRunning) {
-                this._showToast('Qwen session closed — reconnecting…', 'success');
-                setTimeout(() => {
-                    if (this.isRunning) this._startQwenMode(settingsManager.get());
-                }, 1000);
-            }
+            this._onQwenClosed(client, reason, intentional);
         };
 
-        try {
-            // Live Flash rejects "auto" — fall back to English. UI also
-            // strips the "auto" option when engine = qwen (see
-            // _refreshSourceLangList), so this is belt-and-suspenders.
-            const sourceLang =
-                settings.source_language && settings.source_language !== 'auto'
-                    ? settings.source_language
-                    : 'en';
-            await this.qwenClient.connect({
-                apiKey: settings.qwen_api_key,
-                sourceLanguage: sourceLang,
-                targetLanguage: settings.target_language,
-            });
-        } catch (err) {
-            this._showToast(`Qwen connect failed: ${err}`, 'error');
-            await this.pause();
+        // Live Flash rejects "auto" — fall back to English. UI also
+        // strips the "auto" option when engine = qwen (see
+        // _refreshSourceLangList), so this is belt-and-suspenders.
+        const sourceLang =
+            settings.source_language && settings.source_language !== 'auto'
+                ? settings.source_language
+                : 'en';
+        await client.connect({
+            apiKey: settings.qwen_api_key,
+            sourceLanguage: sourceLang,
+            targetLanguage: settings.target_language,
+        });
+        // Audio captured while there was no session: the native queue holds it until
+        // the socket is up, so it is translated (late) instead of lost.
+        for (const buf of this._qwenBuffer.splice(0)) client.sendAudio(buf);
+    }
+
+    _sendQwenAudio(buf) {
+        const client = this.qwenClient;
+        if (client?.isConnected) { client.sendAudio(buf); return; }
+        // Between sessions (backoff wait): keep up to ~20 s of audio.
+        (this._qwenBuffer ||= []).push(buf);
+        if (this._qwenBuffer.length > 100) this._qwenBuffer.shift();
+    }
+
+    _onQwenClosed(client, reason, intentional) {
+        if (client !== this.qwenClient || intentional || !this.isRunning || this.translationMode !== 'qwen') return;
+        this._scheduleQwenReconnect(`${reason} ${this._qwenLastError || ''}`.trim());
+    }
+
+    _scheduleQwenReconnect(why) {
+        // A session that lived >= 30 s was healthy; failures right after connect are
+        // a loop and must keep backing off (RPM limit => 429 if we hammer it).
+        if (this._qwenReadyAt && Date.now() - this._qwenReadyAt >= 30000) this._qwenFailStreak = 0;
+        this._qwenReadyAt = 0;
+        const n = ++this._qwenFailStreak;
+        const fatal = /\b(401|403)\b|invalid.{0,12}(api|key)|unauthor|AccessDenied|Arrearage|欠费/i.test(why);
+        if (fatal || n > QWEN_MAX_RECONNECT) {
+            diag('reconnect_giveup', n, 0, `qwen ${fatal ? 'fatal' : 'too many failures'}: ${why}`);
+            this._showToast(fatal
+                ? 'Qwen 鉴权或账户异常，已停止：请检查 API Key 与账户余额'
+                : `Qwen 连续 ${QWEN_MAX_RECONNECT} 次重连失败，已停止。网络恢复后请重新点开始`, 'error');
+            this.pause('reconnect_giveup').finally(() => this._updateStatus('error'));
             return;
         }
+        let delay = Math.min(30000, 1500 * 2 ** (n - 1));
+        if (/429|throttl|rate.?limit|too many|limit_requests/i.test(why)) delay = Math.max(delay, 15000);
+        delay = Math.round(delay * (0.85 + Math.random() * 0.3));
+        diag('reconnect', n, delay, `qwen: ${why}`);
+        this._updateStatus('reconnecting');
+        if (n === 1 || n % 4 === 0) this._showToast(`Qwen 连接断开，正在重连（第 ${n} 次）…`, 'success');
+        clearTimeout(this._qwenRetryTimer);
+        this._qwenRetryTimer = setTimeout(async () => {
+            if (!this.isRunning || this.translationMode !== 'qwen') return;
+            try {
+                await this._connectQwen(settingsManager.get());
+            } catch (e) {
+                this._qwenLastError = String(e);
+                this._scheduleQwenReconnect(String(e));
+            }
+        }, delay);
+    }
 
-        try {
-            let audioBatchCount = 0;
-            const channel = new window.__TAURI__.core.Channel();
-            channel.onmessage = (pcmData) => {
-                audioBatchCount++;
-                if (audioBatchCount <= 3 || audioBatchCount % 50 === 0) {
-                    console.log(`[Qwen capture] batch #${audioBatchCount}, size:`, pcmData?.length || 0);
-                }
-                const bytes = new Uint8Array(pcmData);
-                this.qwenClient.sendAudio(bytes.buffer);
-            };
-            console.log('[Qwen] Starting audio capture, source:', this.currentSource);
-            await invoke('start_capture', {
-                source: this.currentSource,
-                channel,
+    // Start native capture with a digital-silence watchdog. If the input keeps
+    // delivering exact zeros (headset asleep, device switched) re-acquire it.
+    async _openCapture(tag, onPcm, { keepHealth = false } = {}) {
+        this._captureCtx = { tag, onPcm };
+        if (!keepHealth || !this._captureHealth) {
+            // System audio is legitimately silent when nothing plays: only watch the mic.
+            this._captureHealth = this.currentSource === 'system' ? null : new AudioHealth({
+                onSilent: (ms, attempt) => this._onCaptureSilent(ms, attempt),
+                onRecovered: () => diag('audio_silent', 0, 0, 'recovered: signal is back'),
             });
-            console.log('[Qwen] start_capture invoked OK');
-        } catch (err) {
-            console.error('Failed to start audio capture:', err);
-            this._showToast(`Audio error: ${err}`, 'error');
-            await this.pause();
+        }
+        const channel = new window.__TAURI__.core.Channel();
+        channel.onmessage = (pcmData) => {
+            const bytes = new Uint8Array(pcmData);
+            this._captureHealth?.feed(bytes);
+            onPcm(bytes);
+        };
+        console.log(`[${tag}] Starting audio capture, source:`, this.currentSource);
+        await invoke('start_capture', { source: this.currentSource, channel });
+    }
+
+    async _onCaptureSilent(ms, attempt) {
+        if (!this.isRunning || this._reacquiring || !this._captureCtx) return;
+        this._reacquiring = true;
+        diag('audio_silent', attempt, Math.round(ms), `no signal for ${Math.round(ms / 1000)}s on ${this.currentSource}; re-acquiring input`);
+        if (attempt === 1) this._showToast('麦克风连续 20 秒完全无声（耳机休眠或输入设备被切换？），正在重新获取麦克风', 'error');
+        try {
+            await invoke('stop_capture');
+            if (!this.isRunning || !this._captureCtx) return;
+            const { tag, onPcm } = this._captureCtx;
+            await this._openCapture(tag, onPcm, { keepHealth: true });
+            diag('audio_reacquire', attempt, 0, 'capture restarted');
+        } catch (e) {
+            diag('audio_reacquire', attempt, 0, `failed: ${e}`);
+        } finally {
+            this._reacquiring = false;
         }
     }
 
@@ -2623,29 +2727,20 @@ class App {
         // Start audio capture — Rust batches audio every 200ms, JS just forwards
         try {
             let audioChunkCount = 0;
-
-            const channel = new window.__TAURI__.core.Channel();
-            channel.onmessage = (pcmData) => {
+            await this._openCapture('App', (bytes) => {
                 audioChunkCount++;
                 if (audioChunkCount <= 3 || audioChunkCount % 50 === 0) {
-                    console.log(`[Audio] Batch #${audioChunkCount}, size:`, pcmData?.length || 0);
-                    invoke('speech_diagnostic', {stage: 'frontend_audio', count: audioChunkCount, bytes: pcmData?.length || pcmData?.byteLength || 0}).catch(() => {});
+                    console.log(`[Audio] Batch #${audioChunkCount}, size:`, bytes.length);
+                    invoke('speech_diagnostic', {stage: 'frontend_audio', count: audioChunkCount, bytes: bytes.length}).catch(() => {});
                 }
                 // Forward batched audio to Soniox
-                const bytes = new Uint8Array(pcmData);
                 sonioxClient.sendAudio(bytes.buffer);
-            };
-
-            console.log('[App] Starting audio capture, source:', this.currentSource);
-            await invoke('start_capture', {
-                source: this.currentSource,
-                channel: channel,
             });
             console.log('[App] Audio capture started successfully');
         } catch (err) {
             console.error('Failed to start audio capture:', err);
             this._showToast(`Audio error: ${err}`, 'error');
-            await this.pause();
+            await this.pause('capture_start_failed');
         }
     }
 
@@ -2724,7 +2819,7 @@ class App {
         } catch (err) {
             console.error('Failed to start pipeline:', err);
             this._showToast(`Pipeline error: ${err}`, 'error');
-            await this.pause();
+            await this.pause('local_pipeline_failed');
             return;
         }
 
@@ -2916,8 +3011,15 @@ class App {
     // Pause: stop capture and persist the current chunk, but keep the session
     // file open. The next Start appends a new chunk to the same file. Finalizing
     // into a new file is stopSession()'s job.
-    async pause() {
+    async pause(reason = 'unspecified') {
+        // Always say who stopped the recording: an unexplained stop is what made
+        // "it just ends" impossible to diagnose from the log.
+        diag('record_stop', 0, 0, `${reason} engine=${this.translationMode} source=${this.currentSource}`);
         this.isRunning = false;
+        clearTimeout(this._qwenRetryTimer);
+        this._qwenBuffer = [];
+        this._captureCtx = null;
+        this._captureHealth = null;
         this._updateStartButton();
         this._setEnginePillLocked(false);
 
@@ -2994,7 +3096,7 @@ class App {
     // fresh session so the next Start writes a new file pair. Keeps the
     // transcript on screen. Never wipes in-memory data on a failed save.
     async stopSession() {
-        if (this.isRunning) await this.pause();
+        if (this.isRunning) await this.pause('user_stop');
 
         if (sessionStore.isEmpty()) {
             this._showToast('Nothing to save', 'success');
@@ -3050,7 +3152,7 @@ class App {
         }
         try {
             emit({ status: 'working', message: '正在停止录音并生成课后总结…' });
-            if (this.isRunning) await this.pause();
+            if (this.isRunning) await this.pause('finish_session');
             const summaryReply = await invoke('ask_classroom_assistant', {
                 context: sessionStore.markdown(),
                 question: '请把本节课整理为中文课后笔记：主题、五个核心知识点、重要英文术语及中文解释、老师的论证或步骤、我课后要复习和追问的事项。不要虚构没出现的内容。',
@@ -3136,7 +3238,7 @@ class App {
     async _flushOnExit() {
         try { await this.recorder?.flush(); } catch (e) { console.error('[Transcription] exit save failed:', e); }
         try { await sessionStore.endSession(); } catch (e) { console.error('[App] exit flush (endSession) failed:', e); }
-        try { await this.pause(); } catch (e) { console.error('[App] exit flush (pause) failed:', e); }
+        try { await this.pause('app_exit'); } catch (e) { console.error('[App] exit flush (pause) failed:', e); }
     }
 
     // Two close routes, one flush:
@@ -3243,6 +3345,10 @@ class App {
             case 'disconnected':
                 dot.classList.add('disconnected');
                 text.textContent = 'Ready';
+                break;
+            case 'reconnecting':
+                dot.classList.add('connecting');
+                text.textContent = '连接中断，重连中…';
                 break;
             case 'error':
                 dot.classList.add('error');

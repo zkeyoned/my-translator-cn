@@ -12,6 +12,8 @@ export class QwenRealtimeClient {
         this.sessionId = null;
         this.channel = null;
         this.isConnected = false;
+        // Set by disconnect(): a close that follows is the user's, never a reason to reconnect.
+        this.intentional = false;
 
         this.onStatusChange = () => {};
         this.onSegment = () => {};
@@ -63,6 +65,7 @@ export class QwenRealtimeClient {
     }
 
     async disconnect() {
+        this.intentional = true;
         if (!this.isConnected) return;
         this.isConnected = false;
         this.flushPending();
@@ -94,7 +97,9 @@ export class QwenRealtimeClient {
                 break;
             case 'closed':
                 this.isConnected = false;
-                this.onClosed(evt.reason);
+                // Keep the half-translated sentence instead of dropping it with the socket.
+                if (!this.intentional) this.flushPending();
+                this.onClosed(evt.reason, this.intentional);
                 break;
         }
     }

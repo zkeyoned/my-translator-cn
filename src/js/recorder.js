@@ -96,7 +96,7 @@ export class Recorder {
         const key = settingsManager.get().soniox_api_key;
         if (!key) throw new Error('只转录使用 Standard / Soniox 语音识别。请在设置中填写该密钥。');
         if (this.active && !this.paused) return;
-        if (this.app.isRunning) await this.app.pause();
+        if (this.app.isRunning) await this.app.pause('switch_to_transcribe');
         this.app._stopRead();
         this.failure = '';
         if (!this.active) {
