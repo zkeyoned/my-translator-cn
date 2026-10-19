@@ -14,10 +14,6 @@ const bookmarks = document.getElementById('classroom-bookmarks');
 const highlightCount = document.getElementById('highlight-count');
 let pendingSelection = null;
 let assistantBusy = false;
-let lastAutoSummaryAt = Date.now();
-let lastAutoSummaryCount = 0;
-let lastPhotoHintAt = 0;
-let lastTeacherQuestionAt = 0;
 
 function setAssistantOpen(open) {
   document.body.classList.toggle('assistant-open', open);
@@ -30,10 +26,10 @@ document.getElementById('btn-classroom-toggle')?.addEventListener('click', () =>
 document.getElementById('btn-open-assistant')?.addEventListener('click', () => setAssistantOpen(true));
 document.getElementById('btn-classroom-close')?.addEventListener('click', () => setAssistantOpen(false));
 
-function addMessage(role, text, { proactive = false } = {}) {
+function addMessage(role, text) {
   const nearBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 90;
   const el = document.createElement('div');
-  el.className = `classroom-message ${role}${proactive ? ' proactive' : ''}`;
+  el.className = `classroom-message ${role}`;
   el.textContent = text;
   messages.appendChild(el);
   if (nearBottom) messages.scrollTop = messages.scrollHeight;
@@ -52,7 +48,7 @@ async function ask(question, options = {}) {
       context: sessionStore.recentContext(80),
       question: value,
     });
-    addMessage('assistant', reply.answer, { proactive: !!options.proactive });
+    addMessage('assistant', reply.answer);
     provider.textContent = reply.provider;
     sessionStore.addQa(options.label || value, reply.answer, reply.provider);
     state.textContent = '随时可问';
@@ -62,44 +58,13 @@ async function ask(question, options = {}) {
   } finally {
     askButton.disabled = false;
     assistantBusy = false;
-    if (!options.proactive) input.focus();
+    input.focus();
   }
 }
 
-function maybeSuggestPhoto(src, tgt) {
-  const combined = `${src || ''} ${tgt || ''}`;
-  const mentionsVisual = /\b(slide|chart|diagram|figure|table|graph|on the screen|look at this)\b|幻灯片|图表|这张图|屏幕上/i.test(combined);
-  if (!mentionsVisual || Date.now() - lastPhotoHintAt < 5 * 60_000) return;
-  lastPhotoHintAt = Date.now();
-  const hint = '老师正在引用幻灯片或图表。建议现在拍一张 PPT，课后补进本节课档案；我目前只听得到声音，不会假装看见画面。';
-  addMessage('assistant', hint, { proactive: true });
-  sessionStore.addQa('[拍照提醒]', hint, '本地规则');
-}
-
-document.addEventListener('classroom-context-updated', event => {
-  const { count = 0, src = '', tgt = '' } = event.detail || {};
-  maybeSuggestPhoto(src, tgt);
-  const teacherQuestion = /\?|\b(what do you think|why do you think|can anyone|could you explain|how would you|who can tell me|any questions)\b|谁能|你们觉得|为什么|怎么回答/i.test(`${src} ${tgt}`);
-  if (teacherQuestion && !assistantBusy && Date.now() - lastTeacherQuestionAt > 2 * 60_000) {
-    lastTeacherQuestionAt = Date.now();
-    ask('老师刚才可能在向课堂提问。先用一句中文说明他在问什么，再给我一段 2–3 句、自然且可以直接说出口的英文回答，并附中文意思。', {
-      silentQuestion: true,
-      proactive: true,
-      label: '[老师提问应答建议]',
-    });
-    return;
-  }
-  const enoughNewContent = count - lastAutoSummaryCount >= 24;
-  const enoughTime = Date.now() - lastAutoSummaryAt >= 6 * 60_000;
-  if (!enoughNewContent || !enoughTime || assistantBusy) return;
-  lastAutoSummaryAt = Date.now();
-  lastAutoSummaryCount = count;
-  ask('请主动做一次阶段性陪学提醒：先判断老师是否已经切换话题；用三点总结刚讲完的内容；指出一个最容易漏掉的概念。若老师刚提出问题，再给我一段可以直接说出口的简短英文回答并附中文。', {
-    silentQuestion: true,
-    proactive: true,
-    label: '[自动阶段总结]',
-  });
-});
+// 助教只在用户主动提问时回答（快捷问题 / 输入提问 / 选中文字「问一下」）。
+// 不再监听 classroom-context-updated 自动发言：无定时总结、无按字数触发、
+// 无「老师提问」应答建议、无拍照提醒。（Key 20261019 明确要求）
 
 function renderBookmarks() {
   const items = sessionStore.highlights || [];
@@ -308,12 +273,8 @@ document.addEventListener('classroom-sync-status', event => {
 });
 document.addEventListener('classroom-session-reset', () => {
   renderBookmarks();
-  // 新开一场：上一场的聊天气泡与主动提醒计数一并清零，否则看起来仍在接上文
+  // 新开一场：上一场的聊天气泡一并清零，否则看起来仍在接上文
   messages.innerHTML = '';
-  lastAutoSummaryAt = Date.now();
-  lastAutoSummaryCount = 0;
-  lastPhotoHintAt = 0;
-  lastTeacherQuestionAt = 0;
 });
 document.addEventListener('classroom-session-resumed', () => {
   resumeButton.hidden = true;
