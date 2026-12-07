@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-macos:
-    runs-on: macos-14  # Apple Silicon runner
+    runs-on: macos-latest  # Apple Silicon runner
     env:
       HAS_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
     steps:
@@ -71,7 +71,7 @@ jobs:
             src-tauri/target/release/bundle/dmg/*.dmg
 
   build-macos-intel:
-    runs-on: macos-14  # Cross-compile to Intel
+    runs-on: macos-latest  # Cross-compile to Intel
     env:
       HAS_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
     steps:
