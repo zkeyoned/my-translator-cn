@@ -14,9 +14,9 @@
 >
 > | 你的电脑 | 下载哪个 | 大小 |
 > |---|---|---|
-> | **Mac**（M1/M2/M3/M4 芯片） | `MyTranslator_0.9.1_aarch64.dmg` | 17 MB |
-> | **Windows 10/11** | `MyTranslator_0.9.1_x64-setup.exe` | 8 MB |
-> | Windows（企业批量部署用） | `MyTranslator_0.9.1_x64_en-US.msi` | 12 MB |
+> | **Mac**（M1/M2/M3/M4 芯片） | `MyTranslator_0.9.2_aarch64.dmg` | 17 MB |
+> | **Windows 10/11** | `MyTranslator_0.9.2_x64-setup.exe` | 8 MB |
+> | Windows（企业批量部署用） | `MyTranslator_0.9.2_x64_en-US.msi` | 12 MB |
 >
 > **首次打开会被系统拦住，这是正常的**（没买开发者签名证书）：
 > - **Mac**：右键点图标 → 打开 → 再点一次「打开」，只需一次

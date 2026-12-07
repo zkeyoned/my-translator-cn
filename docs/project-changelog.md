@@ -7,6 +7,18 @@ Format: `## v<version> - <YYYY-MM-DD>` followed by content until the next `## v`
 
 ---
 
+## v0.9.2 - 2026-12-07
+
+### Added
+- Qwen 实时翻译改用北京节点 qwen3.8，监听 delta 事件，原文与译文同步入库，长句自动分段。
+- Qwen 模式显示英文原文：双语/逐句视图实时流式展示识别原文。
+- 「仅录音（不联网）」模式 + 课后转写：支持 Soniox 文件接口与阿里云百炼（DashScope）适配器。
+- 课堂工作台、只转录模式、Soniox 原生连接与本地诊断。
+
+### Fixed
+- 录音/翻译中途自动结束：断线自动重连、看门狗与语音诊断。
+- 课堂助教只回答手动提问，不再主动发言打断课堂。
+
 ## v0.9.1 - 2026-07-11
 
 ### Fixed — engine picker no longer traps users
