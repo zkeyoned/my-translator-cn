@@ -77,13 +77,13 @@ Four translation engines, pick what fits your call:
 | **Engines** | ☁️ Soniox · ⚡ OpenAI Realtime · 🌏 Qwen LiveTranslate Flash · 🖥️ Local MLX |
 | **Latency** | ~2 s (Soniox / OpenAI) · ~4 s (Qwen) · ~10 s (Local) |
 | **Languages** | 70+ source → any target (Soniox), 13 targets (OpenAI), 60+ source+target (Qwen), JA/EN/ZH/KO → VI/EN (Local) |
-| **Cost** | ~$0.12/hr (Soniox) · ~$4/hr (OpenAI, includes voice) · Free preview (Qwen, text-only) · Free (Local) |
-| **TTS** | 3 providers for Soniox / Local (Edge free, Google, ElevenLabs) — OpenAI streams its own voice (off by default), Qwen text-only |
+| **Cost** | ~$0.12/hr (Soniox) · ~$4/hr (OpenAI, includes voice) · ~¥2/hr (Qwen, text + source transcript) · Free (Local) |
+| **TTS** | Several providers in Settings → TTS (Edge, Microsoft, Google free, TikTok, local offline, Google Chirp 3 HD, ElevenLabs) — OpenAI streams its own voice (off by default), Qwen has no TTS |
 | **Platform** | macOS (ARM + Intel) · Windows · Local mode = Apple Silicon only |
 | **Signed** | ✅ macOS signed & notarized |
 | **Auto-Update** | ✅ Built-in, check & install from Settings |
 
-> 📊 Detailed head-to-head: [**OpenAI Realtime vs Soniox benchmark**](docs/benchmark_openai_vs_soniox.md) — speed, quality, cost, and translation-mechanism comparison from a 5-min real-world test.
+> 📊 Detailed head-to-head: [**3-engine latency benchmark + Soniox endpoint tuning**](benchmarks/benchmark-260602-1725-latency-3engine-and-soniox-endpoint-tuning-report.md) — speed, quality, cost, and translation-mechanism comparison from a real-world test.
 
 ---
 
@@ -121,7 +121,7 @@ Translate conversations between two languages simultaneously — ideal for bilin
 
 ### 🎙️ TTS Narration
 
-Read translations aloud in one-way mode — 3 providers:
+Read translations aloud in one-way mode — several providers (Settings → TTS; the three most used are compared below):
 
 | | Edge TTS ⭐ | Google Chirp 3 HD | ElevenLabs |
 |-|-------------|-------------------|------------|
@@ -155,7 +155,7 @@ Two-way mode and the custom TTS toggle are unavailable while OpenAI Realtime is 
 
 ### 🌏 Qwen LiveTranslate Flash Mode
 
-Alibaba DashScope `qwen3-livetranslate-flash-realtime` — streams **translated text** (no native voice) on Qwen's **free preview tier**, with a **60-language picker** matching the mobile app. Server-side VAD handles turn detection, so it works with mic / system audio / both. Translation-only display (no source-transcript panel; the model doesn't expose ASR). Get a key from [Alibaba Cloud Bailian](https://bailian.console.alibabacloud.com) (Singapore region only — other regions hit a different endpoint and fail).
+Alibaba DashScope `qwen3.8-livetranslate-flash-realtime` — streams **source transcript and translated text** (no native voice) on Qwen's paid tier (~¥2/hr), with a **60-language picker** matching the mobile app. Server-side VAD handles turn detection, so it works with mic / system audio / both. Get a key from [Alibaba Cloud Bailian](https://bailian.console.alibabacloud.com) (Beijing region — a Beijing key is rejected by the Singapore `dashscope-intl` endpoint).
 
 Source language must be picked explicitly (auto-detect is disabled on this engine — Live Flash stalls on real mic input when source is "auto"). Two-way mode and the custom TTS toggle are also disabled while Qwen is selected.
 
@@ -195,8 +195,8 @@ Experimental offline mode using MLX + Whisper + Gemma — runs 100% on-device. J
 ## Build from Source
 
 ```bash
-git clone https://github.com/phuc-nt/my-translator.git
-cd my-translator
+git clone https://github.com/zkeyoned/my-translator-cn.git
+cd my-translator-cn
 npm install
 npm run tauri build
 ```
